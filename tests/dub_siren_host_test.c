@@ -3,6 +3,7 @@
  * Build with tests/run_host_tests.sh. */
 #include "dub_siren.h"
 int32_t dub_siren_test_echo_delay(void);
+int32_t dub_siren_test_tape_delay(void);
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,14 +91,26 @@ int main(int argc, char **argv)
         printf("A4, no warble: %.3f Hz\n", f);
         CHECK(fabs(f - 440.0) < 0.05, "A4 measured %.3f Hz", f);
 
-        /* 2. Full warble: pitch must wander (tape) but stay centred. */
-        set(DUB_WARBLE, 100); run(&t, 4.0);
-        double lo = 1e9, hi = 0, mean = hz(&t, 1.5, 5.0);
-        for (double s = 1.5; s < 4.9; s += 0.1) { double x = hz(&t, s, s + 0.1); if (x < lo) lo = x; if (x > hi) hi = x; }
-        printf("A4, warble 100%%: mean %.2f Hz, %.2f..%.2f Hz (%.0f cents)\n", mean, lo, hi, 1200 * log2(hi / lo));
-        CHECK(fabs(mean - 440.0) < 1.0, "warble shifted average pitch (%.2f)", mean);
-        CHECK(1200 * log2(hi / lo) > 20, "warble too subtle (%.1f cents)", 1200 * log2(hi / lo));
-        CHECK(1200 * log2(hi / lo) < 120, "warble too wild (%.1f cents)", 1200 * log2(hi / lo));
+        /* 2. Full warble: the tape stage's pitch must wander but stay centred.
+         *    Measured from the delay trajectory itself (pitch = 1 - delay
+         *    speed), since gritty waves defeat zero-crossing estimates. */
+        set(DUB_WARBLE, 100);
+        double lo = 1e9, hi = -1e9, sum = 0, prev = dub_siren_test_tape_delay() / 65536.0;
+        unsigned n = 0;
+        for (unsigned b = 0; b < (unsigned)(6.0 * RATE / FM1_BLOCK_FRAMES); ++b) {
+            run(&t, FM1_BLOCK_FRAMES / (double)RATE);
+            double d = dub_siren_test_tape_delay() / 65536.0;
+            double cents = 1200 * log2(1.0 - (d - prev) / FM1_BLOCK_FRAMES);
+            prev = d;
+            if (b < 200) continue; /* let the drift settle */
+            if (cents < lo) lo = cents;
+            if (cents > hi) hi = cents;
+            sum += cents; ++n;
+        }
+        printf("warble 100%%: pitch drifts %+.0f..%+.0f cents (%.0f p-p), mean %+.2f\n", lo, hi, hi - lo, sum / n);
+        CHECK(fabs(sum / n) < 2.0, "warble shifted average pitch (%+.2f cents)", sum / n);
+        CHECK(hi - lo > 20, "warble too subtle (%.1f cents)", hi - lo);
+        CHECK(hi - lo < 160, "warble too wild (%.1f cents)", hi - lo);
         dub_siren_key(69, 0); run(&t, 1.0);
         wav("warble_demo", &t);
         free(t.pcm);

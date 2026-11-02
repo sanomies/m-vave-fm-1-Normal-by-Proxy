@@ -122,6 +122,16 @@ DUB_INLINE int32_t blep(uint32_t phase, uint32_t inc, uint32_t rcp)
     }
     return 0;
 }
+/* Cubic soft clip: unity slope at zero, +/-1.5 maps smoothly to +/-1. */
+DUB_INLINE int32_t saturate(int32_t x)
+{
+    if (x >= 49152) return 32767;
+    if (x <= -49152) return -32767;
+    int32_t x2 = (int32_t)(((int64_t)x * x) >> 15);
+    int32_t x3 = (int32_t)(((int64_t)x2 * x) >> 15);
+    int32_t y = x - ((x3 * 4855) >> 15);
+    return y > 32767 ? 32767 : y < -32767 ? -32767 : y;
+}
 DUB_INLINE int32_t oscillator(uint32_t wave, uint32_t phase, uint32_t inc, uint32_t rcp)
 {
     if (wave < WAVE_TRIANGLE) {
@@ -130,11 +140,18 @@ DUB_INLINE int32_t oscillator(uint32_t wave, uint32_t phase, uint32_t inc, uint3
                    blep(phase + 0x80000000U, inc, rcp);
         return (int32_t)(phase >> 16) - 32768 - blep(phase, inc, rcp);
     }
+    /* Triangle and sine: driven into the soft clip (fatter, as loud as the
+     * square) and bit-reduced to 5 bits (32 levels) for lo-fi grit. */
+    int32_t s;
     if (wave == WAVE_TRIANGLE) {
         int32_t t = (int32_t)(phase >> 16);
-        return t < 32768 ? 2 * t - 32768 : 98303 - 2 * t;
+        s = t < 32768 ? 2 * t - 32768 : 98303 - 2 * t;
+        s = saturate(2 * s);                     /* x2: slight trapezoid */
+    } else {
+        s = sine_q15(phase);
+        s = saturate(s + (s >> 1) + (s >> 2));   /* x1.75 */
     }
-    return sine_q15(phase);
+    return ((s + 1024) & ~2047) | 1024;          /* 32 levels, centred */
 }
 /* Unipolar Q15 LFO: 0 is the played note, 32767 is +depth. */
 DUB_INLINE int32_t lfo_shape(uint32_t shape, uint32_t phase, int32_t held)
@@ -160,16 +177,6 @@ DUB_INLINE void pitch_increment(int32_t pitch_q8, uint32_t *inc, uint32_t *rcp)
     int32_t ra = dub_rcp_base[note], rb = dub_rcp_base[note + 1U];
     *inc = (a + (((b - a) * frac) >> 8)) << octave;
     *rcp = (uint32_t)(ra + (((rb - ra) * (int32_t)frac) >> 8)) >> octave;
-}
-/* Cubic soft clip: unity slope at zero, +/-1.5 maps smoothly to +/-1. */
-DUB_INLINE int32_t saturate(int32_t x)
-{
-    if (x >= 49152) return 32767;
-    if (x <= -49152) return -32767;
-    int32_t x2 = (int32_t)(((int64_t)x * x) >> 15);
-    int32_t x3 = (int32_t)(((int64_t)x2 * x) >> 15);
-    int32_t y = x - ((x3 * 4855) >> 15);
-    return y > 32767 ? 32767 : y < -32767 ? -32767 : y;
 }
 /* Fractional read from a power-of-two int16 ring; delay in Q16 samples. */
 DUB_INLINE int32_t ring_read(const int16_t *ring, uint32_t mask, uint32_t write, int32_t delay_q16)
@@ -478,6 +485,8 @@ unsigned dub_siren_peak(void) { return telemetry_peak; }
 #ifdef FM1_HOST_TEST
 /* Test-only: current echo delay (Q16 echo samples) to verify glide smoothness. */
 int32_t dub_siren_test_echo_delay(void) { return dsp.echo_delay_q16; }
+/* Test-only: left tape-stage delay (Q16 samples) to measure the warble. */
+int32_t dub_siren_test_tape_delay(void) { return tape_ch[0].delay_q16; }
 #endif
 const int16_t *dub_siren_scope(void) { return scope_fill >= DUB_SCOPE_SAMPLES ? scope_buffer : NULL; }
 void dub_siren_scope_arm(void) { scope_fill = 0; }

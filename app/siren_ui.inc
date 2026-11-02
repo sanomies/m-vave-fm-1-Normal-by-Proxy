@@ -199,29 +199,6 @@ static void glow_text(unsigned x, unsigned y, const char *s, unsigned scale, uin
         }
     }
 }
-/* 12x9 waveform icons, one y per column (0 = top); runs join columns. */
-static const uint8_t siren_icons[10][12] = {
-    {1, 1, 1, 1, 1, 1, 7, 7, 7, 7, 7, 7},  /* square */
-    {7, 6, 6, 5, 5, 4, 3, 3, 2, 2, 1, 7},  /* saw */
-    {7, 6, 4, 3, 2, 1, 1, 2, 3, 4, 6, 7},  /* triangle */
-    {4, 3, 1, 1, 1, 3, 4, 6, 7, 7, 7, 6},  /* sine */
-    {1, 1, 1, 1, 1, 1, 7, 7, 7, 7, 7, 7},  /* LFO square */
-    {7, 6, 4, 3, 2, 1, 1, 2, 3, 4, 6, 7},  /* LFO triangle */
-    {4, 3, 1, 1, 1, 3, 4, 6, 7, 7, 7, 6},  /* LFO sine */
-    {7, 7, 6, 6, 5, 4, 4, 3, 2, 2, 1, 1},  /* ramp up */
-    {1, 1, 2, 2, 3, 4, 4, 5, 6, 6, 7, 7},  /* ramp down */
-    {5, 5, 5, 2, 2, 2, 7, 7, 7, 3, 3, 3},  /* random steps */
-};
-static void siren_icon(unsigned x, unsigned y, unsigned icon, uint16_t color)
-{
-    const uint8_t *ys = siren_icons[icon];
-    for (unsigned i = 0; i < 12; ++i) {
-        unsigned a = ys[i], b = i ? ys[i - 1] : a;
-        unsigned top = a < b ? a : b, bottom = a < b ? b : a;
-        paint_fill(x + i, y + top, 1, bottom - top + 1U, color);
-    }
-}
-
 /* ---- Screen --------------------------------------------------------------- */
 /* Triggered, auto-scaled trace (2x decimated, about 10 ms across). */
 static void siren_scope_update(void)
@@ -280,15 +257,14 @@ static void siren_value(unsigned col, unsigned param, unsigned active)
     glow_text(x, 16, value, 2, AMBER_HI, 1);
     if (active) paint_fill(x, 28, w, 1, AMBER_HI);
 }
-/* Fixed-width box: icon + name. Inverts briefly after a change. */
-enum { BOX_Y = 141, BOX_H = 18 };
-static void siren_box(unsigned x, unsigned w, unsigned icon, const char *value, unsigned flash)
+/* Two equal boxes across the width; name centred. Inverts briefly on change. */
+enum { BOX_Y = 141, BOX_H = 18, BOX_W = 114 };
+static void siren_box(unsigned x, const char *value, unsigned flash)
 {
     uint16_t ink = flash ? SIREN_BG : AMBER_HI;
-    paint_fill(x, BOX_Y, w, BOX_H, flash ? AMBER_HI : SIREN_BG);
-    frame(x, BOX_Y, w, BOX_H, flash ? AMBER_HI : AMBER_DIM);
-    siren_icon(x + 5, BOX_Y + 4, icon, ink);
-    glow_text(x + 22, BOX_Y + 4, value, 2, ink, 0);
+    paint_fill(x, BOX_Y, BOX_W, BOX_H, flash ? AMBER_HI : SIREN_BG);
+    frame(x, BOX_Y, BOX_W, BOX_H, flash ? AMBER_HI : AMBER_DIM);
+    glow_text(x + (BOX_W - silk_width(value, 2)) / 2U, BOX_Y + 4, value, 2, ink, 0);
 }
 /* Footer: the four knobs under the screen. FEEDBACK is FDBK to fit 2x. */
 static void siren_knob(unsigned col, const char *label, const char *value)
@@ -350,8 +326,8 @@ static void siren_draw(void)
     uint32_t boxes = flash | (wave_v << 2) | (shape_v << 5);
     if (cache->tile_cache[0] != boxes) {
         cache->tile_cache[0] = boxes;
-        siren_box(4, 104, wave_v, wave, flash & 1U);
-        siren_box(112, 124, 4U + shape_v, shape, flash & 2U);
+        siren_box(4, wave, flash & 1U);
+        siren_box(122, shape, flash & 2U);
     }
 
     /* One quiet line: only what is active right now. */

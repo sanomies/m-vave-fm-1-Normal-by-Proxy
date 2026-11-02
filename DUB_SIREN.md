@@ -36,8 +36,7 @@ Amber monochrome with a soft glow on the bright parts, like an old amber termina
 - **Middle:** a live oscilloscope of what you hear. It locks onto the waveform so it stands
   still, and zooms in automatically so the echo tail stays visible as it fades. The trace
   dims once the siren is released and only the echo is ringing.
-- **Wave / LFO:** two fixed-width boxes, each with a small waveform icon; a box inverts briefly
-  when it changes. FREE appears next to them while the LFO is free-running. One quiet line
+- **Wave / LFO:** two equal boxes across the width; a box inverts briefly when it changes. FREE appears next to them while the LFO is free-running. One quiet line
   below shows LATCH, SPIRAL and OCT only while they're active.
 - **Bottom:** RATE, DEPTH, ECHO and FEEDBACK, above K1–K4.
 
@@ -55,8 +54,9 @@ Both are found on real dub sirens. Gliding between held keys never restarts it.
 
 ## The sound
 
-- **Siren:** an alias-free (polyBLEP) oscillator rounded off with a 7 kHz two-pole lowpass,
-  then a 4 ms attack and an adjustable decay. The LFO only bends pitch upward from the played
+- **Siren:** an alias-free (polyBLEP) oscillator rounded off with a 7 kHz two-pole lowpass.
+  Triangle and sine are driven into a soft clip (so they're about as loud as the square) and
+  bit-reduced to 5 bits, which gives them a little lo-fi grit. Then a 4 ms attack and an adjustable decay. The LFO only bends pitch upward from the played
   note, so the key you press is always the lowest note of the siren.
 - **Echo:** a tape-style delay. In the feedback loop, a 160 Hz high-pass keeps the repeats
   from turning muddy, a 2.3 kHz low-pass makes each one darker, and tape saturation stops

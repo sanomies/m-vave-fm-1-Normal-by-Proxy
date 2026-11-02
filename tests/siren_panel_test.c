@@ -99,14 +99,14 @@ int main(int argc, char **argv)
     char before[12]; dub_siren_param_text(DUB_SHAPE, before);
     tap(LFO); render(0.1); /* 300 ms flash; capture() would wait past it */
     unsigned flash = 0;
-    for (unsigned y = 142; y < 158; ++y) for (unsigned x = 5; x < 107; ++x) flash += sim_pixels()[y * 240 + x] == 0xfd80;
+    for (unsigned y = 142; y < 158; ++y) for (unsigned x = 5; x < 117; ++x) flash += sim_pixels()[y * 240 + x] == 0xfd80;
     {   /* keep a picture of the flash */
         char path[512]; snprintf(path, sizeof path, "%s/lcd_box_flash.raw", dir);
         FILE *f = fopen(path, "wb"); if (f) { fwrite(sim_pixels(), 2, 240 * 240, f); fclose(f); }
     }
     render(0.4); capture("lcd_edited");
     unsigned steady = 0;
-    for (unsigned y = 142; y < 158; ++y) for (unsigned x = 5; x < 107; ++x) steady += sim_pixels()[y * 240 + x] == 0xfd80;
+    for (unsigned y = 142; y < 158; ++y) for (unsigned x = 5; x < 117; ++x) steady += sim_pixels()[y * 240 + x] == 0xfd80;
     printf("wave box: %u bright pixels while flashing, %u after\n", flash, steady);
     CHECK(flash > 1000 && steady < 500, "wave box flash (%u / %u)", flash, steady);
     char now_shape[12]; dub_siren_param_text(DUB_SHAPE, now_shape);
