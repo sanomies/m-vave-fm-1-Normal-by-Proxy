@@ -152,17 +152,19 @@ int main(int argc, char **argv)
     /* 5b. Spring: a short blast with no echo leaves a decaying metallic
      *     tail (before the single echo repeat arrives); off = silence. */
     {
-        double tail_on = 0, tail_late = 0, tail_off = 0, held = 0;
-        for (unsigned on = 0; on < 2; ++on) {
+        double tail_on = 0, tail_late = 0, tail_off = 0, tail_full = 0, held = 0;
+        static const int level_of[3] = {0, 40, 100};
+        for (unsigned on = 0; on < 3; ++on) {
             struct take t = {0};
-            reset(); set(DUB_SPRING, (int)on); set(DUB_FEEDBACK, 0); set(DUB_ECHO, 74);
+            reset(); set(DUB_SPRING, level_of[on]); set(DUB_FEEDBACK, 0); set(DUB_ECHO, 74);
             set(DUB_DECAY, 0); set(DUB_WARBLE, 0);
             dub_siren_trigger(1); run(&t, 0.15); dub_siren_trigger(0); run(&t, 0.6);
-            if (on) {
+            if (on == 1) {
                 held = rms(&t, 0.05, 0.15);
                 tail_on = rms(&t, 0.20, 0.30); tail_late = rms(&t, 0.55, 0.65);
                 wav("spring_blast", &t);
-            } else tail_off = rms(&t, 0.20, 0.30);
+            } else if (on == 2) tail_full = rms(&t, 0.20, 0.30);
+            else tail_off = rms(&t, 0.20, 0.30);
             CHECK(t.peak <= 0.76, "spring %u exceeded the ceiling", on);
             free(t.pcm);
         }
@@ -172,6 +174,29 @@ int main(int argc, char **argv)
         CHECK(tail_off < 1e-4, "spring off still rings (%.5f)", tail_off);
         CHECK(level > -30 && level < -8, "spring level %.1f dB is not 'a bit'", level);
         CHECK(tail_late < tail_on * 0.8, "spring tail does not decay");
+        printf("spring 100%%: %+.1f dB vs 40%%\n", 20 * log10(tail_full / tail_on));
+        CHECK(tail_full > tail_on * 1.8, "SPRING level does not scale");
+    }
+
+    /* 5c. Stereo: L and R decorrelated but clearly related, balanced, and
+     *     safe in mono (the sum loses less than ~1 dB). */
+    {
+        struct take t = {0};
+        reset();
+        dub_siren_trigger(1); run(&t, 2.0); dub_siren_trigger(0); run(&t, 3.0);
+        double ll = 0, rr = 0, lr = 0, mono = 0;
+        for (size_t i = (size_t)(0.5 * RATE); i < t.frames; ++i) {
+            double l = t.pcm[i * 2], r = t.pcm[i * 2 + 1];
+            ll += l * l; rr += r * r; lr += l * r; mono += (l + r) * (l + r) / 4;
+        }
+        double corr = lr / sqrt(ll * rr), balance = 10 * log10(ll / rr), loss = 10 * log10(mono / ((ll + rr) / 2));
+        printf("stereo: correlation %.3f, L/R balance %+.2f dB, mono sum %+.2f dB\n", corr, balance, loss);
+        CHECK(corr < 0.99, "no stereo field (correlation %.3f)", corr);
+        CHECK(corr > 0.6, "channels unrelated (correlation %.3f)", corr);
+        CHECK(fabs(balance) < 1.0, "image leans to one side (%+.2f dB)", balance);
+        CHECK(loss > -1.2, "mono sum loses %.2f dB", loss);
+        wav("stereo_default", &t);
+        free(t.pcm);
     }
 
     /* 6. SPIRAL runs away, stays bounded; HOME kill silences at once. */

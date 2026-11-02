@@ -14,7 +14,7 @@ It has a tape echo that keeps repeating and a tape warble on the master output.
 | **HOME** | Kill: silence the siren and wipe the echo instantly |
 | **EDIT** | Waveform: square, saw, triangle, sine |
 | **LFO** | LFO shape: square (two-tone), triangle, sine, ramp up, ramp down (whoop), random |
-| **ENV** | Spring reverb on/off (on at power-on) |
+| **ENV** | Tap: spring reverb off / back on. Hold + turn any knob: spring level 0–100% (40% at power-on) |
 | **SELECT** | Pitch |
 | **ALGO** | Decay (10 ms – 6 s) |
 | **K1 / K2** | LFO rate (0.05–25 Hz) / LFO depth (0–36 semitones) |
@@ -30,12 +30,12 @@ lights the next head and kicks the VU needle. Any button, key or knob skips it.
 
 ## Screen
 
-- **Top:** PITCH, DECAY and WARBLE, the three values that have no label under the screen.
+- **Top:** PITCH, DECAY, WARBLE and SPRING. SPRING turns cyan while ENV is held.
 - **Middle:** a live oscilloscope of what you hear. It locks onto the waveform so it stands
   still, and zooms in automatically so the echo tail stays visible as it fades. The trace
   dims once the siren is released and only the echo is ringing.
-- **Status line:** waveform / LFO shape, then LATCH, SPRING, SPIRAL and OCT, shown only while
-  they're active.
+- **Wave / LFO:** two fixed-width boxes; each flashes briefly when it changes. LATCH, SPIRAL
+  and OCT appear to the right only while active.
 - **Bottom:** RATE, DEPTH, ECHO and FEEDBACK, above K1–K4.
 
 Power-on sound is a classic square-wave whoop with a 380 ms echo at 80% feedback and a
@@ -56,7 +56,13 @@ little tape warble. Settings are not saved; power-on always starts from that sou
   runs through a chain of 12 dispersive allpass filters, so high frequencies arrive later,
   which gives the metallic "drip". A 4.2 kHz low-pass in the feedback loop keeps it dark, and a
   220 Hz high-pass on the input keeps the low end out. The tail lasts about a second and sits
-  about 13 dB under the siren: a bit of space, not a wash.
+  about 14 dB under the siren at the default 40%; 100% is about 8 dB louder. The two springs are
+  cross-panned.
+- **Stereo:** the siren itself stays centred. Each side gets its own tape stage and its own echo
+  output, and each wanders on a slow random drift (a couple of cents; more with WARBLE). The
+  springs are cross-panned. Left/right correlation is about 0.8, the image stays centred, and the
+  mono sum loses less than half a dB. The echo feedback loop itself stays mono, so the repeats
+  never smear apart.
 - **Master tape:** drive, then a wow and flutter stage (0.55 + 1.37 Hz wow, 6.8 Hz flutter;
   up to ±50 cents at 100%), then a 9.5 kHz high cut. The output peaks at about −2.5 dBFS.
 

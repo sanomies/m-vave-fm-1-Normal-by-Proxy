@@ -4,7 +4,8 @@
  *
  *   PLAY (hold) / KEYS  sound the siren      ARP    latch on/off
  *   REC (hold)          spiral (runaway echo) HOME   kill siren + echo
- *   EDIT  wave          LFO  LFO shape        ENV    spring reverb on/off
+ *   EDIT  wave          LFO  LFO shape        ENV    spring on/off (tap)
+ *   ENV (hold) + any knob  spring level
  *   OCT -/+             keyboard octave
  *   SELECT pitch   ALGO decay   K1 rate   K2 depth   K3 echo   K4 feedback
  *   PRESETS warble          MASTER volume */
@@ -13,7 +14,9 @@
 static const uint8_t siren_encoder_param[7] = {
     DUB_PITCH, DUB_DECAY, DUB_RATE, DUB_DEPTH, DUB_ECHO, DUB_FEEDBACK, DUB_WARBLE
 };
-static unsigned siren_trigger_on, siren_spiral_on;
+static unsigned siren_trigger_on, siren_spiral_on, siren_env_down, siren_env_used, siren_spring_memory;
+static uint8_t siren_box_seen[2];
+static uint32_t siren_box_flash[2];
 static int siren_octave;
 static uint8_t siren_key_note[27];
 
@@ -30,10 +33,15 @@ static void siren_start(void)
     siren_octave = 0;
     memset(siren_key_note, 0xff, sizeof siren_key_note);
     memset(siren_scope_y, SCOPE_MID, sizeof siren_scope_y); /* flat line until the first capture */
+    siren_env_down = siren_env_used = 0;
+    siren_spring_memory = dub_siren_param(DUB_SPRING);
+    siren_box_seen[0] = (uint8_t)dub_siren_param(DUB_WAVE);
+    siren_box_seen[1] = (uint8_t)dub_siren_param(DUB_SHAPE);
+    siren_box_flash[0] = siren_box_flash[1] = 0;
 }
 static void siren_controls(const struct fm1_controls *c, uint32_t now)
 {
-    uint32_t pressed = c->buttons & ~previous_buttons;
+    uint32_t pressed = c->buttons & ~previous_buttons, released = previous_buttons & ~c->buttons;
     previous_buttons = c->buttons;
     previous_keys = c->keys;
     blocked_keys &= c->keys;
@@ -47,7 +55,16 @@ static void siren_controls(const struct fm1_controls *c, uint32_t now)
     }
     if (pressed & BUTTON(EDIT)) dub_siren_param_cycle(DUB_WAVE);
     if (pressed & BUTTON(LFO)) dub_siren_param_cycle(DUB_SHAPE);
-    if (pressed & BUTTON(ENV)) dub_siren_param_cycle(DUB_SPRING);
+    /* ENV: tap toggles the spring (off <-> last level); hold + turn sets it. */
+    if (pressed & BUTTON(ENV)) { siren_env_down = 1; siren_env_used = 0; }
+    if ((released & BUTTON(ENV)) && siren_env_down) {
+        siren_env_down = 0;
+        if (!siren_env_used) {
+            unsigned level = dub_siren_param(DUB_SPRING);
+            if (level) { siren_spring_memory = level; dub_siren_param_edit(DUB_SPRING, -100); }
+            else dub_siren_param_edit(DUB_SPRING, siren_spring_memory ? (int)siren_spring_memory : 40);
+        }
+    }
     if (pressed & BUTTON(ARP)) dub_siren_latch(!dub_siren_latched());
     if (pressed & (BUTTON(OCT_DOWN) | BUTTON(OCT_UP)))
         siren_octave = clamp(siren_octave + !!(pressed & BUTTON(OCT_UP)) - !!(pressed & BUTTON(OCT_DOWN)), -3, 3);
@@ -56,7 +73,16 @@ static void siren_controls(const struct fm1_controls *c, uint32_t now)
     dub_siren_trigger(siren_trigger_on);
     dub_siren_spiral(siren_spiral_on);
 
-    for (unsigned e = 0; e < 7; ++e)
+    if (siren_env_down) {
+        int delta = 0;
+        for (unsigned e = 0; e < 7; ++e)
+            if (c->encoders[e]) delta += fm_encoder_delta(e, c->encoders[e]);
+        if (delta) {
+            dub_siren_param_edit(DUB_SPRING, delta);
+            if (dub_siren_param(DUB_SPRING)) siren_spring_memory = dub_siren_param(DUB_SPRING);
+            siren_env_used = 1;
+        }
+    } else for (unsigned e = 0; e < 7; ++e)
         if (c->encoders[e]) {
             unsigned param = siren_encoder_param[e];
             dub_siren_param_edit(param, param == DUB_PITCH || param == DUB_DEPTH
@@ -134,25 +160,36 @@ static void siren_scope_draw(void)
         paint_fill(SCOPE_X + x, top, 1, bottom - top + 1, trace);
     }
 }
-static void siren_value(unsigned col, unsigned param)
+/* Top row: label + value, columns sized to their longest values. */
+static const uint8_t siren_value_x[4] = {8, 62, 130, 184}, siren_value_w[4] = {52, 66, 52, 52};
+static void siren_value(unsigned col, unsigned param, unsigned active)
 {
     char value[12];
     dub_siren_param_text(param, value);
-    uint32_t sig = signature(param, value, (unsigned)strlen(value));
+    uint32_t sig = signature(param + (active << 8), value, (unsigned)strlen(value));
     if (cache->row_cache[col] == sig) return;
     cache->row_cache[col] = sig;
-    unsigned x = 8 + col * 80U;
-    paint_fill(x, 2, 78, 26, BACK);
-    text(x, 3, dub_siren_param_info(param)->name, 1, DIM, BACK);
-    text(x, 13, value, strlen(value) <= 6 ? 2 : 1, TEXT, BACK);
+    unsigned x = siren_value_x[col], w = siren_value_w[col], n = (unsigned)strlen(value);
+    paint_fill(x, 2, w, 26, BACK);
+    text(x, 3, dub_siren_param_info(param)->name, 1, active ? ACCENT : DIM, BACK);
+    text(x, 13, value, 12U * n <= w + 2U ? 2 : 1, active ? ACCENT : TEXT, BACK);
+}
+/* Fixed-width box; flashes briefly after its value changes. */
+static void siren_box(unsigned x, const char *value, unsigned flash)
+{
+    enum { BOX_W = 70, BOX_Y = 165, BOX_H = 15 };
+    paint_fill(x, BOX_Y, BOX_W, BOX_H, flash ? ACCENT : BACK);
+    frame(x, BOX_Y, BOX_W, BOX_H, flash ? ACCENT : PANEL);
+    text(x + (BOX_W - 6U * (unsigned)strlen(value)) / 2U, BOX_Y + 4, value, 1, flash ? BACK : TEXT, flash ? ACCENT : BACK);
 }
 static void siren_draw(void)
 {
     if (!paint_rendering) { siren_leds(); siren_scope_update(); }
 
-    siren_value(0, DUB_PITCH);
-    siren_value(1, DUB_DECAY);
-    siren_value(2, DUB_WARBLE);
+    siren_value(0, DUB_PITCH, 0);
+    siren_value(1, DUB_DECAY, 0);
+    siren_value(2, DUB_WARBLE, 0);
+    siren_value(3, DUB_SPRING, siren_env_down);
 
     uint32_t gate = dub_siren_gate();
     uint32_t scope = signature(gate, siren_scope_y, SCOPE_W);
@@ -161,30 +198,42 @@ static void siren_draw(void)
         siren_scope_draw();
     }
 
-    /* Status: wave / LFO shape, then only what is switched on right now. */
-    char wave[12], shape[12], line[40];
+    /* Status: WAVE and LFO in fixed boxes, then only what is active now. */
+    char wave[12], shape[12];
     dub_siren_param_text(DUB_WAVE, wave);
     dub_siren_param_text(DUB_SHAPE, shape);
+    if (!paint_rendering) {
+        unsigned now_value[2] = {dub_siren_param(DUB_WAVE), dub_siren_param(DUB_SHAPE)};
+        for (unsigned b = 0; b < 2; ++b)
+            if (now_value[b] != siren_box_seen[b]) {
+                siren_box_seen[b] = (uint8_t)now_value[b];
+                siren_box_flash[b] = frame_time + 300U;
+            }
+    }
+    unsigned flash = ((int32_t)(siren_box_flash[0] - frame_time) > 0) |
+                     (((int32_t)(siren_box_flash[1] - frame_time) > 0) << 1);
+    uint32_t boxes = signature(signature(flash, wave, (unsigned)strlen(wave)), shape, (unsigned)strlen(shape));
+    if (cache->tile_cache[0] != boxes) {
+        cache->tile_cache[0] = boxes;
+        siren_box(8, wave, flash & 1U);
+        siren_box(82, shape, flash & 2U);
+    }
     if (notice && (int32_t)(frame_time - notice_until) >= 0) notice = NULL;
-    unsigned flags = dub_siren_latched() | (dub_siren_param(DUB_SPRING) << 1) | (siren_spiral_on << 2) |
-                     ((unsigned)(siren_octave + 3) << 3);
-    uint32_t status = signature(signature(flags, wave, (unsigned)strlen(wave)), shape, (unsigned)strlen(shape));
-    if (notice) status = signature(status, notice, (unsigned)strlen(notice));
+    unsigned flags = dub_siren_latched() | (siren_spiral_on << 1) | ((unsigned)(siren_octave + 3) << 2);
+    uint32_t status = notice ? signature(flags, notice, (unsigned)strlen(notice)) : flags;
     if (cache->hint_cache != status) {
         cache->hint_cache = status;
-        paint_fill(0, 166, 240, 22, BACK);
-        strcpy(line, wave); strcat(line, " / "); strcat(line, shape);
-        text(8, 170, line, 1, TEXT, BACK);
+        paint_fill(154, 165, 86, 15, BACK);
         unsigned x = 232;
-        if (notice) { x -= 6U * (unsigned)strlen(notice); text(x, 170, notice, 1, 0xf800, BACK); }
+        if (notice) { x -= 6U * (unsigned)strlen(notice); text(x, 169, notice, 1, 0xf800, BACK); }
         else {
-            if (siren_spiral_on) { x -= 36; text(x, 170, "SPIRAL", 1, 0xf800, BACK); x -= 6; }
-            if (dub_siren_latched()) { x -= 30; text(x, 170, "LATCH", 1, AMBER, BACK); x -= 6; }
-            if (dub_siren_param(DUB_SPRING)) { x -= 36; text(x, 170, "SPRING", 1, AMBER, BACK); x -= 6; }
-            if (siren_octave) {
+            /* Right-aligned; anything that would reach the boxes is dropped. */
+            if (siren_spiral_on) { x -= 36; text(x, 169, "SPIRAL", 1, 0xf800, BACK); x -= 6; }
+            if (dub_siren_latched() && x >= 158 + 30) { x -= 30; text(x, 169, "LATCH", 1, AMBER, BACK); x -= 6; }
+            if (siren_octave && x >= 158 + 30) {
                 char oct[6] = {'O', 'C', 'T', siren_octave < 0 ? '-' : '+',
                                (char)('0' + (siren_octave < 0 ? -siren_octave : siren_octave)), 0};
-                x -= 30; text(x, 170, oct, 1, AMBER, BACK);
+                x -= 30; text(x, 169, oct, 1, AMBER, BACK);
             }
         }
     }

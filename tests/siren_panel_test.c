@@ -3,6 +3,7 @@
  * drives the real screen.c as the panel would. Writes LCD captures (raw
  * RGB565, 240x240) next to the binary. */
 #include "instrument.h"
+#include "dub_siren.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -80,8 +81,34 @@ int main(int argc, char **argv)
     turn(5, 1); turn(5, 1);
     CHECK(!strcmp(knob_value(3), "82%"), "K4 feedback: %s", knob_value(3));
     turn(0, 2); turn(6, -35);
-    tap(EDIT); tap(LFO); tap(ENV);
-    capture("lcd_edited");
+
+    /* ENV: hold + any knob sets the spring level; tap toggles off / back. */
+    CHECK(dub_siren_param(DUB_SPRING) == 40, "spring default %u", dub_siren_param(DUB_SPRING));
+    char rate[16]; strcpy(rate, knob_value(0));
+    button(ENV, 1); turn(2, 1); turn(2, 1);
+    capture("lcd_env_held");
+    button(ENV, 0);
+    CHECK(dub_siren_param(DUB_SPRING) == 42, "hold ENV + K1: spring %u", dub_siren_param(DUB_SPRING));
+    CHECK(!strcmp(knob_value(0), rate), "K1 changed RATE while ENV was held");
+    tap(ENV);
+    CHECK(dub_siren_param(DUB_SPRING) == 0 && !led(ENV), "ENV tap did not turn the spring off");
+    tap(ENV);
+    CHECK(dub_siren_param(DUB_SPRING) == 42 && led(ENV), "ENV tap did not restore 42%%");
+
+    /* WAVE / LFO boxes flash on change. */
+    tap(EDIT); render(0.1); /* 300 ms flash; capture() would wait past it */
+    unsigned flash = 0;
+    for (unsigned y = 165; y < 180; ++y) for (unsigned x = 8; x < 78; ++x) flash += sim_pixels()[y * 240 + x] == 0x07ff;
+    {   /* keep a picture of the flash */
+        char path[512]; snprintf(path, sizeof path, "%s/lcd_box_flash.raw", dir);
+        FILE *f = fopen(path, "wb"); if (f) { fwrite(sim_pixels(), 2, 240 * 240, f); fclose(f); }
+    }
+    render(0.4); capture("lcd_edited");
+    unsigned steady = 0;
+    for (unsigned y = 165; y < 180; ++y) for (unsigned x = 8; x < 78; ++x) steady += sim_pixels()[y * 240 + x] == 0x07ff;
+    printf("wave box: %u accent pixels while flashing, %u after\n", flash, steady);
+    CHECK(flash > 500 && steady == 0, "wave box flash (%u / %u)", flash, steady);
+    tap(LFO);
 
     /* Latch and spiral. */
     tap(ARP); key(12, 1); render(0.1); key(12, 0);
