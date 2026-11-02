@@ -37,6 +37,8 @@ jobs:
       JL_INSTALLER_SHA256: 399bd518a28e47a7a0394506cebd5bf658748a58cd6b7c02512e24b4b88c5a5e
       # Expected pi32/bin/clang.exe for this SDK revision (upstream README).
       JL_CLANG_SHA256: d4bc97cf421c1ccc373dd8924ce88720ff7457b3f1478d15df4aeda6ae923bce
+      INNOEXTRACT_URL: https://github.com/dscharrer/innoextract/releases/download/1.9/innoextract-1.9-windows.zip
+      INNOEXTRACT_SHA256: 6989342c9b026a00a72a38f23b62a8e6a22cc5de69805cf47d68ac2fec993065
     steps:
       - uses: actions/checkout@v4
 
@@ -45,32 +47,52 @@ jobs:
         uses: actions/cache@v4
         with:
           path: C:\JL
-          key: jieli-2.5.3-${{ env.JL_INSTALLER_SHA256 }}-v1
+          key: jieli-2.5.3-${{ env.JL_INSTALLER_SHA256 }}-innoextract-v2
 
-      - name: Install JieLi toolchain 2.5.3
+      # Never runs the JieLi installer (it can stall on hidden driver prompts):
+      # the Inno Setup payload is unpacked with innoextract instead. Each step
+      # is time-boxed and reports to the run Summary page.
+      - name: Download JieLi toolchain 2.5.3
         if: steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 12
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $installer = Join-Path $env:RUNNER_TEMP 'jieli-2.5.3.exe'
-          curl.exe --fail --location --retry 3 --output $installer $env:JL_INSTALLER_URL
-          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($hash -ne $env:JL_INSTALLER_SHA256) { throw "Installer SHA-256 mismatch: $hash" }
-          # Preferred: unpack the Inno Setup payload without running the installer.
-          $unpacked = $false
-          try {
-            choco install innoextract -y --no-progress | Out-Host
-            $innoextract = (Get-Command innoextract.exe -ErrorAction Stop).Source
-            & $innoextract --silent --output-dir C:\JL\extract $installer
-            if ($LASTEXITCODE -eq 0) { $unpacked = $true }
-          } catch { Write-Host "innoextract unavailable: $_" }
-          if (-not $unpacked) {
-            Write-Host 'Falling back to a silent install.'
-            $p = Start-Process $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/DIR=C:\JL\install' -Wait -PassThru
-            Write-Host "Installer exit code $($p.ExitCode)"
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          # Abort a stalled transfer (< 20 kB/s for 2 min) instead of hanging.
+          curl.exe --fail --location --retry 3 --retry-delay 5 --connect-timeout 30 `
+            --speed-limit 20000 --speed-time 120 --output $installer $env:JL_INSTALLER_URL
+          if ($LASTEXITCODE -ne 0) {
+            "### Toolchain download failed (curl $LASTEXITCODE)" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            throw "Download failed: curl exit $LASTEXITCODE"
           }
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          $mb = (Get-Item $installer).Length / 1MB
+          "Toolchain download: {0:N1} MB in {1:N0} s" -f $mb, $watch.Elapsed.TotalSeconds | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if ($hash -ne $env:JL_INSTALLER_SHA256) { throw "Installer SHA-256 mismatch: $hash" }
+
+      - name: Unpack JieLi toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 8
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'innoextract.zip'
+          curl.exe --fail --location --retry 3 --output $zip $env:INNOEXTRACT_URL
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:INNOEXTRACT_SHA256) { throw "innoextract SHA-256 mismatch: $hash" }
+          $tool = Join-Path $env:RUNNER_TEMP 'innoextract'
+          Expand-Archive $zip -DestinationPath $tool -Force
+          $installer = Join-Path $env:RUNNER_TEMP 'jieli-2.5.3.exe'
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          & (Join-Path $tool 'innoextract.exe') --silent --progress=0 --output-dir C:\JL $installer
+          $code = $LASTEXITCODE
+          "Toolchain unpack: innoextract exit $code in {0:N0} s" -f $watch.Elapsed.TotalSeconds | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if ($code -ne 0) { throw "innoextract failed ($code)" }
 
       - name: Locate pi32 toolchain
+        timeout-minutes: 3
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -79,17 +101,28 @@ jobs:
               (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -eq $env:JL_CLANG_SHA256 } |
             Select-Object -First 1
           if (-not $match) {
-            Write-Host 'Toolchain layout:'
-            Get-ChildItem C:\JL -Recurse -Depth 4 -ErrorAction SilentlyContinue | Select-Object -First 200 FullName | Out-Host
+            $tree = Get-ChildItem C:\JL -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 60 -ExpandProperty FullName
+            "### pi32 toolchain not found. Unpacked layout:`n``````n$($tree -join "`n")`n``````" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             throw 'pi32\bin\clang.exe with the expected SHA-256 was not found.'
           }
           $pi32 = $match.Directory.Parent.FullName
           Write-Host "PI32 toolchain: $pi32"
+          "Toolchain found: ``$pi32``" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           "FM1_PI32_TOOLCHAIN=$pi32" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Build firmware
+        timeout-minutes: 10
         shell: powershell
-        run: .\sdk\Build.ps1 -FirmwareOnly -Toolchain $env:FM1_PI32_TOOLCHAIN
+        run: |
+          try {
+            .\sdk\Build.ps1 -FirmwareOnly -Toolchain $env:FM1_PI32_TOOLCHAIN *>&1 | Tee-Object -FilePath build-log.txt
+          } catch {
+            ($_ | Out-String) | Tee-Object -FilePath build-log.txt -Append
+          }
+          $ok = Test-Path build\dx7\generated\FM1_OFFICIAL_OPEN.fwsc
+          $tail = Get-Content build-log.txt -Tail 25
+          "### Firmware build $(if ($ok) {'succeeded'} else {'FAILED'})`n``````n$($tail -join "`n")`n``````" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if (-not $ok) { exit 1 }
 
       - name: Upload firmware
         if: always()
