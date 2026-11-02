@@ -1766,7 +1766,7 @@ static const struct {
     void (*radio)(struct fm1_bluetooth_status *);
 } sdk_retain = {fm1_ble_scan, fm1_ble_connect, fm1_ble_disconnect, fm1_ble_forget_bonds,
                 fm1_ble_get_status, fm1_ble_get_device, fm1_bluetooth_get_status};
-static const volatile void *sdk_retain_sink;
+static const void *volatile sdk_retain_sink; /* volatile pointer: the store cannot be elided */
 void groove_screen_init(void)
 {
     sdk_retain_sink = &sdk_retain;
