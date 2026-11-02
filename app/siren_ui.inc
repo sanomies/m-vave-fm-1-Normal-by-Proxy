@@ -2,7 +2,8 @@
 /* FM1 Dub Siren panel: one amber screen, every control has one job.
  * Included by screen.c so it shares the LCD painter and caches. Control task.
  *
- *   PLAY (hold) / KEYS  sound the siren       ARP    latch on/off
+ *   PLAY (hold) / WHITE KEYS  sound the siren ARP    latch on/off
+ *   BLACK KEYS          LFO rate, slowest (left) to fastest (right)
  *   REC (hold)          spiral (runaway echo)  HOME   kill siren + echo
  *   LFO   waveform      EDIT  LFO shape (tap) / LFO restart-free (hold)
  *   ENV   spring off/on (tap) / hold + any knob: spring level
@@ -37,6 +38,12 @@ static uint8_t siren_box_seen[2];
 static uint32_t siren_box_flash[2];
 static int siren_octave;
 static uint8_t siren_key_note[27];
+/* The 11 black keys (F#3 .. F#5) as key indices, left to right. */
+static const uint8_t siren_black_keys[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
+#define SIREN_BLACK_MASK ((1U << 1) | (1U << 3) | (1U << 5) | (1U << 8) | (1U << 10) | (1U << 13) | \
+                          (1U << 15) | (1U << 17) | (1U << 20) | (1U << 22) | (1U << 25))
+/* Black key i sets RATE evenly along its exponential curve: 0.05 .. 25 Hz. */
+static unsigned siren_black_rate(unsigned i) { return (i * 127U + 5U) / 10U; }
 
 static void siren_start(void)
 {
@@ -55,6 +62,7 @@ static void siren_start(void)
 static void siren_controls(const struct fm1_controls *c, uint32_t now)
 {
     uint32_t pressed = c->buttons & ~previous_buttons, released = previous_buttons & ~c->buttons;
+    uint32_t key_down = c->keys & ~previous_keys & ~blocked_keys;
     previous_buttons = c->buttons;
     previous_keys = c->keys;
     blocked_keys &= c->keys;
@@ -113,8 +121,13 @@ static void siren_controls(const struct fm1_controls *c, uint32_t now)
                 ? c->encoders[e] : fm_encoder_delta(e, c->encoders[e]));
         }
 
-    /* Keys: F3..G5 = MIDI 53..79, shifted by whole octaves. */
-    uint32_t keys = c->keys & ~blocked_keys;
+    /* Black keys pick the LFO rate; they do not play. */
+    for (unsigned i = 0; i < 11; ++i)
+        if (key_down & (1U << siren_black_keys[i]))
+            dub_siren_param_edit(DUB_RATE, (int)siren_black_rate(i) - (int)dub_siren_param(DUB_RATE));
+
+    /* White keys: F3..G5 = MIDI 53..79, shifted by whole octaves. */
+    uint32_t keys = c->keys & ~blocked_keys & ~SIREN_BLACK_MASK;
     for (unsigned key = 0; key < 27; ++key) {
         if (siren_key_note[key] != 0xff && !(keys & (1U << key))) {
             dub_siren_key(siren_key_note[key], 0);
@@ -134,6 +147,8 @@ static void siren_leds(void)
     uint32_t bits = 0;
     for (unsigned key = 0; key < 27; ++key)
         if (siren_key_note[key] != 0xff) bits |= 1U << key;
+    for (unsigned i = 0; i < 11; ++i)  /* the black key matching RATE */
+        if (dub_siren_param(DUB_RATE) == siren_black_rate(i)) bits |= 1U << siren_black_keys[i];
     uint32_t changed = bits ^ led_cache;
     for (unsigned key = 0; key < 27; ++key)
         if (changed & (1U << key)) fm1_led_set(key + 14, (bits >> key) & 1U);

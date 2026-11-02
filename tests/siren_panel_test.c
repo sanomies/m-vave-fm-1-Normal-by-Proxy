@@ -125,6 +125,26 @@ int main(int argc, char **argv)
     button(EDIT, 1); render(0.6); button(EDIT, 0);
     CHECK(dub_siren_param(DUB_LFO_FREE) == 0 && !led(EDIT), "EDIT hold did not return to RESTART");
 
+    /* Black keys: LFO rate slowest (left) to fastest (right); they don't play. */
+    tap(HOME); render(0.2);
+    key(1, 1); render(0.3);
+    CHECK(!strcmp(knob_value(0), "0.05HZ") && !dub_siren_gate(), "black key 1: %s, gate %u", knob_value(0), dub_siren_gate());
+    CHECK(led(14 + 1), "slowest black key LED");
+    key(1, 0);
+    key(25, 1); render(0.1); key(25, 0);
+    CHECK(!strcmp(knob_value(0), "25.0HZ") && led(14 + 25) && !led(14 + 1), "black key 11: %s", knob_value(0));
+    unsigned last = 0; int rising = 1;
+    static const unsigned black[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
+    for (unsigned i = 0; i < 11; ++i) {
+        key(black[i], 1); key(black[i], 0);
+        if (i && dub_siren_param(DUB_RATE) <= last) rising = 0;
+        last = dub_siren_param(DUB_RATE);
+    }
+    CHECK(rising, "black keys are not slowest-to-fastest");
+    CHECK(render(0.3) < 1e-6, "black keys made sound");
+    key(15, 1); render(0.1); key(15, 0); /* F#4: back to about 3 Hz */
+    printf("black keys: middle key (F#4) = %s\n", knob_value(0));
+
     /* Latch and spiral. */
     tap(ARP); key(12, 1); render(0.1); key(12, 0);
     CHECK(render(1.0) > 0.05 && led(ARP), "latch did not hold");
