@@ -46,14 +46,11 @@ def main():
     parts.append(table("int16_t", "dub_sine", sine, audio=True, per=12))
 
     # DECAY: 10 ms .. 6 s, exponential. Displayed time = time to cover 99%
-    # (4.6 time constants). Per-sample Q28 (amplitude) and per-segment Q24
-    # (pitch dive) one-pole coefficients.
+    # (4.6 time constants). Per-sample Q28 one-pole coefficient.
     t = [10.0 * 600.0 ** (i / 127.0) for i in range(128)]
     parts.append(table("uint32_t", "dub_decay_tenths", [round(x * 10) for x in t]))
     parts.append(table("int32_t", "dub_decay_sample_q28",
                        [max(1, round((1 - math.exp(-4.6e3 / (x * FS))) * 2 ** 28)) for x in t]))
-    parts.append(table("int32_t", "dub_decay_segment_q24",
-                       [max(1, round((1 - math.exp(-4.6e3 / (x * FS_SEG))) * 2 ** 24)) for x in t]))
 
     # LFO RATE: 0.05 .. 25 Hz exponential; centi-Hz for display and the
     # phase increment per 8-sample segment.
@@ -68,6 +65,9 @@ def main():
         "DUB_ECHO_HP_Q15": onepole_q15(160, FS / 2),    # repeats thin out, no mud
         "DUB_ECHO_LP_Q15": onepole_q15(2300, FS / 2),   # each repeat gets darker
         "DUB_TAPE_LP_Q15": onepole_q15(9500, FS),       # master tape high cut
+        "DUB_SPRING_HP_Q15": onepole_q15(220, FS / 2),  # springs don't do bass
+        "DUB_SPRING_LP_Q15": onepole_q15(4200, FS / 2), # dark, metallic tank
+        "DUB_SPRING_AP_Q15": round(0.6 * 32768),        # dispersion: highs arrive late
     }
     parts.append("".join(f"#define {k} {v}\n" for k, v in consts.items()))
 

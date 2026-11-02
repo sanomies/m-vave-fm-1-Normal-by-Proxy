@@ -4,7 +4,9 @@
  *   polyBLEP osc -> 2-pole 7 kHz lowpass -> AR envelope            (dry)
  *   dry -> half-rate tape echo: read (wow) -> 160 Hz HP -> 2.3 kHz LP
  *          -> feedback -> tape saturation -> write                (wet)
- *   dry + wet -> master tape: drive -> wow/flutter delay -> 9.5 kHz LP
+ *   dry + wet -> two-spring tank (12 dispersive allpasses per spring in a
+ *          damped feedback loop: the metallic "drip") -> added "a bit"
+ *   dry + wet + spring -> master tape: drive -> wow/flutter -> 9.5 kHz LP
  *
  * Audio rules (fm1.h): dub_siren_process and everything it calls run from
  * SRAM during Flash programming. Helpers are always_inline, ISR tables are
@@ -35,7 +37,7 @@ enum { LFO_SQUARE, LFO_TRIANGLE, LFO_SINE, LFO_UP, LFO_DOWN, LFO_RANDOM, LFO_SHA
 
 /* ---- Snapshot shared with the ISR --------------------------------------- */
 struct dub_audio_params {
-    int32_t pitch_q20, release_q28, depth_q20, dive_q20, dive_q24;
+    int32_t pitch_q20, release_q28, depth_q20, spring_mix_q15;
     uint32_t lfo_increment;
     int32_t echo_delay_q16, echo_wow_q16, feedback_q15, tape_wow_q16, tape_flutter_q16;
     uint32_t wave, shape, gate, trigger, kill;
@@ -47,10 +49,23 @@ static volatile uint32_t published_index;
 static struct {
     uint32_t phase, lfo_phase, random, wow_phase, wow2_phase, flutter_phase;
     uint32_t echo_write, tape_write, trigger_seen, kill_seen;
-    int32_t pitch_q20, dive_q20, env_q30, lfo_value, lp1, lp2;
+    int32_t pitch_q20, env_q30, lfo_value, lp1, lp2;
     int32_t echo_delay_q16, echo_hp, echo_tone, echo_last, feedback_q15;
     int32_t tape_delay_q16, tape_step, tape_lp;
+    int32_t spring_hp, spring_last, spring_mix_q15;
 } dsp;
+/* Spring tank: two springs of different length (33 and 41 ms at 22.05 kHz). */
+enum { SPRING_STAGES = 12, SPRING_SIZE = 1024 };
+#define SPRING_MASK (SPRING_SIZE - 1U)
+#define SPRING_FEEDBACK 26214  /* 0.8: roughly a 1.2 s tail */
+#define SPRING_MIX 13107       /* 0.4 of the tank output: "a bit" */
+struct spring {
+    int16_t line[SPRING_SIZE];
+    uint32_t pos;
+    int32_t ap_x[SPRING_STAGES], ap_y[SPRING_STAGES], lp;
+};
+static struct spring springs[2];
+static const uint16_t spring_length[2] FM1_AUDIO_DATA = {731, 907};
 static union { int16_t sample[DUB_ECHO_SIZE]; uint32_t word[DUB_ECHO_SIZE / 2U]; } echo_store;
 static union { int16_t sample[DUB_TAPE_SIZE]; uint32_t word[DUB_TAPE_SIZE / 2U]; } tape_store;
 static volatile uint32_t telemetry_pitch, telemetry_peak;
@@ -149,6 +164,29 @@ DUB_INLINE int32_t ring_read(const int16_t *ring, uint32_t mask, uint32_t write,
     int32_t a = ring[newer], b = ring[(newer - 1U) & mask];
     return a + (((b - a) * ((delay_q16 & 0xffff) >> 1)) >> 15);
 }
+/* Q15 multiply rounding toward zero. Plain >> rounds toward -inf, which
+ * lets a recirculating loop sit at -1 forever (a limit cycle). */
+DUB_INLINE int32_t mul_q15_tz(int32_t a, int32_t b)
+{
+    int64_t t = (int64_t)a * b;
+    return (int32_t)((t < 0 ? t + 32767 : t) >> 15);
+}
+/* One spring: delayed signal through a dispersive allpass chain (high
+ * frequencies arrive later: the chirp), damped, fed back. Half rate. */
+DUB_INLINE int32_t spring_step(struct spring *s, uint32_t length, int32_t input)
+{
+    int32_t x = s->line[(s->pos - length) & SPRING_MASK];
+    for (unsigned k = 0; k < SPRING_STAGES; ++k) {
+        int32_t y = mul_q15_tz(x - s->ap_y[k], DUB_SPRING_AP_Q15) + s->ap_x[k];
+        s->ap_x[k] = x;
+        s->ap_y[k] = y;
+        x = y;
+    }
+    s->lp = onepole(s->lp, x, DUB_SPRING_LP_Q15);
+    s->line[s->pos & SPRING_MASK] = (int16_t)saturate(input + mul_q15_tz(s->lp, SPRING_FEEDBACK));
+    s->pos = (s->pos + 1U) & SPRING_MASK;
+    return s->lp;
+}
 /* Master tape: drive, warble line, high cut. Returns Q23. */
 DUB_INLINE int32_t tape(int32_t bus)
 {
@@ -174,38 +212,46 @@ FM1_AUDIO_CODE void dub_siren_process(int32_t *output)
         for (unsigned i = 0; i < DUB_ECHO_SIZE / 2U; ++i) word[i] = 0;
         word = tape_store.word;
         for (unsigned i = 0; i < DUB_TAPE_SIZE / 2U; ++i) word[i] = 0;
+        for (unsigned k = 0; k < 2; ++k) {
+            volatile int16_t *line = springs[k].line;
+            for (unsigned i = 0; i < SPRING_SIZE; ++i) line[i] = 0;
+            volatile int32_t *state = springs[k].ap_x;
+            for (unsigned i = 0; i < SPRING_STAGES; ++i) state[i] = 0;
+            state = springs[k].ap_y;
+            for (unsigned i = 0; i < SPRING_STAGES; ++i) state[i] = 0;
+            springs[k].lp = 0;
+        }
         dsp.env_q30 = dsp.lp1 = dsp.lp2 = dsp.echo_hp = dsp.echo_tone = 0;
         dsp.echo_last = dsp.feedback_q15 = dsp.tape_lp = 0;
+        dsp.spring_hp = dsp.spring_last = 0;
     }
     if (p->trigger != dsp.trigger_seen) {
         dsp.trigger_seen = p->trigger;
         dsp.lfo_phase = 0;
-        dsp.dive_q20 = 0;
     }
     if (!dsp.random) dsp.random = 0x1234567U;
     if (!dsp.echo_delay_q16) dsp.echo_delay_q16 = p->echo_delay_q16;
     if (!dsp.tape_delay_q16) dsp.tape_delay_q16 = DUB_TAPE_BASE << 16;
     dsp.pitch_q20 = p->pitch_q20;
     dsp.feedback_q15 += (p->feedback_q15 - dsp.feedback_q15) >> 3; /* ~25 ms */
+    dsp.spring_mix_q15 += (p->spring_mix_q15 - dsp.spring_mix_q15) >> 3;
 
     const int32_t env_target = p->gate ? (1 << 30) : 0;
     const int32_t env_coef = p->gate ? DUB_ATTACK_Q28 : p->release_q28;
-    const int32_t dive_target = p->gate ? 0 : -p->dive_q20;
-    const int32_t feedback = dsp.feedback_q15;
+    const int32_t feedback = dsp.feedback_q15, spring_mix = dsp.spring_mix_q15;
     const uint32_t wave = p->wave;
     int32_t peak = 0, pitch_q8 = 0;
     int32_t *out = output;
 
     for (unsigned segment = 0; segment < FM1_BLOCK_FRAMES / DUB_SEGMENT; ++segment) {
         /* ---- Control rate: 5.5 kHz ---- */
-        dsp.dive_q20 = slew(dsp.dive_q20, dive_target, p->dive_q24, 24);
         uint32_t before = dsp.lfo_phase;
         dsp.lfo_phase += p->lfo_increment;
         if (dsp.lfo_phase < before) {
             dsp.random = dsp.random * 1664525U + 1013904223U;
             dsp.lfo_value = (int32_t)(dsp.random >> 17);
         }
-        int32_t pitch = dsp.pitch_q20 + dsp.dive_q20 +
+        int32_t pitch = dsp.pitch_q20 +
             (int32_t)(((int64_t)p->depth_q20 * lfo_shape(p->shape, before, dsp.lfo_value)) >> 15);
         if (pitch < (12 << 20)) pitch = 12 << 20;
         if (pitch > (118 << 20)) pitch = 118 << 20;
@@ -253,15 +299,25 @@ FM1_AUDIO_CODE void dub_siren_process(int32_t *output)
             dsp.echo_hp = onepole(dsp.echo_hp, echo, DUB_ECHO_HP_Q15);
             dsp.echo_tone = onepole(dsp.echo_tone, echo - dsp.echo_hp, DUB_ECHO_LP_Q15);
             int32_t wet = dsp.echo_tone;
-            int32_t loop = input + (int32_t)(((int64_t)wet * feedback) >> 15);
+            int32_t loop = input + mul_q15_tz(wet, feedback);
             echo_store.sample[dsp.echo_write] = (int16_t)saturate(loop);
             dsp.echo_write = (dsp.echo_write + 1U) & DUB_ECHO_MASK;
 
             /* Wet a little hotter than dry: it is a dub siren. */
             wet += wet >> 2;
-            int32_t v0 = tape((dry[0] >> 1) + ((dsp.echo_last + wet) >> 1));
-            int32_t v1 = tape((dry[1] >> 1) + wet);
+
+            /* Spring tank after the delay, fed with siren + echo. */
+            int32_t bus = (input >> 1) + (wet >> 1);
+            dsp.spring_hp = onepole(dsp.spring_hp, bus, DUB_SPRING_HP_Q15);
+            int32_t tank_in = bus - dsp.spring_hp;
+            int32_t tank = spring_step(&springs[0], spring_length[0], tank_in) +
+                           spring_step(&springs[1], spring_length[1], tank_in);
+            int32_t spring = mul_q15_tz(tank, spring_mix);
+
+            int32_t v0 = tape((dry[0] >> 1) + ((dsp.echo_last + wet) >> 1) + ((dsp.spring_last + spring) >> 1));
+            int32_t v1 = tape((dry[1] >> 1) + wet + spring);
             dsp.echo_last = wet;
+            dsp.spring_last = spring;
             out[0] = v0; out[1] = v0; out[2] = v1; out[3] = v1;
             int32_t m = (v0 < 0 ? -v0 : v0) | (v1 < 0 ? -v1 : v1);
             if (m > peak) peak = m;
@@ -277,7 +333,7 @@ FM1_AUDIO_CODE void dub_siren_process(int32_t *output)
 static const struct dub_param_info info[DUB_PARAMS] = {
     {"PITCH", 36, 96}, {"DECAY", 0, 127}, {"RATE", 0, 127}, {"DEPTH", 0, 36},
     {"ECHO", 4, DUB_ECHO_MAX_MS / 10U}, {"FEEDBACK", 0, 100}, {"WARBLE", 0, 100},
-    {"WAVE", 0, WAVES - 1}, {"LFO", 0, LFO_SHAPES - 1}, {"DIVE", 0, 1},
+    {"WAVE", 0, WAVES - 1}, {"LFO", 0, LFO_SHAPES - 1}, {"SPRING", 0, 1},
 };
 /* The classic: square siren, falling whoop, 3/8-ish echo, a bit of tape. */
 static const uint8_t defaults[DUB_PARAMS] = {72, 80, 84, 12, 38, 80, 35, WAVE_SQUARE, LFO_DOWN, 1};
@@ -364,8 +420,7 @@ void dub_siren_commit(void)
     a->pitch_q20 = (int32_t)(current_note() << 20);
     a->release_q28 = dub_decay_sample_q28[patch[DUB_DECAY]];
     a->depth_q20 = (int32_t)patch[DUB_DEPTH] << 20;
-    a->dive_q20 = patch[DUB_DIVE] ? 12 << 20 : 0;
-    a->dive_q24 = dub_decay_segment_q24[patch[DUB_DECAY]];
+    a->spring_mix_q15 = patch[DUB_SPRING] ? SPRING_MIX : 0;
     a->lfo_increment = dub_lfo_increment[patch[DUB_RATE]];
     a->echo_delay_q16 = (int32_t)(patch[DUB_ECHO] * 10U * (DUB_ECHO_RATE * 65536U / 1000U));
     /* Echo tape always drifts a little (8 samples), more with WARBLE. */
@@ -412,7 +467,7 @@ void dub_siren_param_text(unsigned param, char out[12])
     unsigned v = patch[param];
     if (param == DUB_WAVE) put_text(out, waves[v]);
     else if (param == DUB_SHAPE) put_text(out, shapes[v]);
-    else if (param == DUB_DIVE) put_text(out, v ? "ON" : "OFF");
+    else if (param == DUB_SPRING) put_text(out, v ? "ON" : "OFF");
     else if (param == DUB_PITCH) {
         char *p = out;
         *p++ = names[(v % 12U) * 2U];

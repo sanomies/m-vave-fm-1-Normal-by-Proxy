@@ -14,7 +14,7 @@ It has a tape echo that keeps repeating and a tape warble on the master output.
 | **HOME** | Kill: silence the siren and wipe the echo instantly |
 | **EDIT** | Waveform: square, saw, triangle, sine |
 | **LFO** | LFO shape: square (two-tone), triangle, sine, ramp up, ramp down (whoop), random |
-| **ENV** | Dive on/off: pitch drops an octave as the sound decays |
+| **ENV** | Spring reverb on/off (on at power-on) |
 | **SELECT** | Pitch |
 | **ALGO** | Decay (10 ms – 6 s) |
 | **K1 / K2** | LFO rate (0.05–25 Hz) / LFO depth (0–36 semitones) |
@@ -22,13 +22,19 @@ It has a tape echo that keeps repeating and a tape warble on the master output.
 | **PRESETS** | Warble: master tape wow and flutter |
 | **MASTER** | Volume |
 
+## Intro
+
+At power-on, a tape-echo panel animates for about 2.6 seconds: spinning reels, the tape running
+over three playback heads, and "DUB SIREN" hitting and then echoing three times. Each repeat
+lights the next head and kicks the VU needle. Any button, key or knob skips it.
+
 ## Screen
 
 - **Top:** PITCH, DECAY and WARBLE, the three values that have no label under the screen.
 - **Middle:** a live oscilloscope of what you hear. It locks onto the waveform so it stands
   still, and zooms in automatically so the echo tail stays visible as it fades. The trace
   dims once the siren is released and only the echo is ringing.
-- **Status line:** waveform / LFO shape, then LATCH, DIVE, SPIRAL and OCT, shown only while
+- **Status line:** waveform / LFO shape, then LATCH, SPRING, SPIRAL and OCT, shown only while
   they're active.
 - **Bottom:** RATE, DEPTH, ECHO and FEEDBACK, above K1–K4.
 
@@ -46,6 +52,11 @@ little tape warble. Settings are not saved; power-on always starts from that sou
   At the default setting each repeat is about 2 dB quieter: roughly 24 audible repeats over
   9 seconds. At 100% feedback the echo never dies away. Spiral pushes it past that into
   saturated runaway.
+- **Spring reverb (after the echo):** two springs of different lengths (33 and 41 ms). Each
+  runs through a chain of 12 dispersive allpass filters, so high frequencies arrive later,
+  which gives the metallic "drip". A 4.2 kHz low-pass in the feedback loop keeps it dark, and a
+  220 Hz high-pass on the input keeps the low end out. The tail lasts about a second and sits
+  about 13 dB under the siren: a bit of space, not a wash.
 - **Master tape:** drive, then a wow and flutter stage (0.55 + 1.37 Hz wow, 6.8 Hz flutter;
   up to ±50 cents at 100%), then a 9.5 kHz high cut. The output peaks at about −2.5 dBFS.
 

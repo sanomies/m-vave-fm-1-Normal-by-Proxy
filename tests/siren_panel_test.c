@@ -103,6 +103,23 @@ int main(int argc, char **argv)
     CHECK(engine < 1e-6, "instrument audio leaked (rms %.6f)", engine);
     CHECK(page() == PAGE_SIREN, "page left the siren");
 
+    /* Intro animation (bit 1 = play the startup screen), then the siren. */
+    sim_boot(3);
+    render(0.15); capture("intro_1_hit");
+    unsigned olive = 0;
+    for (unsigned i = 0; i < 240 * 240; ++i) olive += sim_pixels()[i] == 0x1943;
+    CHECK(olive > 20000, "intro panel not drawn (%u olive pixels)", olive);
+    render(0.15); capture("intro_2_echo");    /* ~0.8 s: first repeat, head 1 lit */
+    render(0.25); capture("intro_3_repeats"); /* ~1.3 s: second repeat, head 2 lit */
+    render(1.6);
+    olive = 0;
+    for (unsigned i = 0; i < 240 * 240; ++i) olive += sim_pixels()[i] == 0x1943;
+    CHECK(olive == 0, "intro did not hand over to the siren (%u olive pixels)", olive);
+    sim_boot(3); render(0.3); tap(PLAY); render(0.3);
+    olive = 0;
+    for (unsigned i = 0; i < 240 * 240; ++i) olive += sim_pixels()[i] == 0x1943;
+    CHECK(olive == 0, "a button did not skip the intro");
+
     printf(failures ? "\n%d FAILURE(S)\n" : "\nALL PANEL TESTS PASSED\n", failures);
     return failures != 0;
 }

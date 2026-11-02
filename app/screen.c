@@ -1353,6 +1353,7 @@ static __attribute__((noinline, cold, minsize)) void boot_draw(void)
                    i < boot_phase ? colors[i] : PANEL);
 }
 static void siren_draw(void);
+static void siren_intro_draw(void);
 static void draw_page_body(const struct fm1_ble_status *ble)
 {
     unsigned visible = boot_active ? STARTUP : glo_down && glo_used ? MIX : page;
@@ -1369,7 +1370,7 @@ static void draw_page_body(const struct fm1_ble_status *ble)
         if (visible == PROJECT || visible == PRESET_BROWSER)
             text(8, 8, visible == PROJECT ? "SAVE PROJECT" : "PRESETS", 2, ACCENT, BACK);
     }
-    if (visible == STARTUP) { boot_draw(); return; }
+    if (visible == STARTUP) { siren_intro_draw(); return; }
     if (visible == SIREN) { siren_draw(); return; }
     const struct groove_view *views = frame_views, *v = &views[track];
     if (!paint_rendering) leds(v, visible);
@@ -2622,7 +2623,7 @@ void groove_screen_control(void)
                              encoder_active(controls.encoders);
     /* The logo never blocks control/audio or consumes the first gesture.
      * Ignore the initial MASTER ADC pickup when deciding whether to skip. */
-    if (boot_active && (now - boot_started >= 1200U || controls.buttons || controls.keys ||
+    if (boot_active && (now - boot_started >= INTRO_MS || controls.buttons || controls.keys ||
         encoder_active(controls.encoders) || (master_changed && now - boot_started >= 150U))) {
         boot_active = 0;
         input_changed = 1;

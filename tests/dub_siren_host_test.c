@@ -82,7 +82,7 @@ int main(int argc, char **argv)
     {
         struct take t = {0};
         reset();
-        set(DUB_WAVE, 3); set(DUB_DEPTH, 0); set(DUB_WARBLE, 0); set(DUB_DIVE, 0); set(DUB_FEEDBACK, 0);
+        set(DUB_WAVE, 3); set(DUB_DEPTH, 0); set(DUB_WARBLE, 0); set(DUB_SPRING, 0); set(DUB_FEEDBACK, 0);
         set(DUB_ECHO, 74);
         dub_siren_key(69, 1); run(&t, 1.0);
         double f = hz(&t, 0.05, 0.7); /* dry only: before the first repeat */
@@ -149,6 +149,31 @@ int main(int argc, char **argv)
         CHECK(t.peak <= 0.76, "100%% feedback exceeded the ceiling");
         free(t.pcm);
     }
+    /* 5b. Spring: a short blast with no echo leaves a decaying metallic
+     *     tail (before the single echo repeat arrives); off = silence. */
+    {
+        double tail_on = 0, tail_late = 0, tail_off = 0, held = 0;
+        for (unsigned on = 0; on < 2; ++on) {
+            struct take t = {0};
+            reset(); set(DUB_SPRING, (int)on); set(DUB_FEEDBACK, 0); set(DUB_ECHO, 74);
+            set(DUB_DECAY, 0); set(DUB_WARBLE, 0);
+            dub_siren_trigger(1); run(&t, 0.15); dub_siren_trigger(0); run(&t, 0.6);
+            if (on) {
+                held = rms(&t, 0.05, 0.15);
+                tail_on = rms(&t, 0.20, 0.30); tail_late = rms(&t, 0.55, 0.65);
+                wav("spring_blast", &t);
+            } else tail_off = rms(&t, 0.20, 0.30);
+            CHECK(t.peak <= 0.76, "spring %u exceeded the ceiling", on);
+            free(t.pcm);
+        }
+        double level = 20 * log10(tail_on / held);
+        printf("spring: tail %.1f dB vs siren, decays %.1f dB in 0.35 s, off %.6f\n",
+               level, 20 * log10(tail_late / tail_on), tail_off);
+        CHECK(tail_off < 1e-4, "spring off still rings (%.5f)", tail_off);
+        CHECK(level > -30 && level < -8, "spring level %.1f dB is not 'a bit'", level);
+        CHECK(tail_late < tail_on * 0.8, "spring tail does not decay");
+    }
+
     /* 6. SPIRAL runs away, stays bounded; HOME kill silences at once. */
     {
         struct take t = {0};

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
-/* FM1 Dub Siren: oscillator + LFO siren, dub tape echo, master tape warble.
+/* FM1 Dub Siren: oscillator + LFO siren, dub tape echo, spring reverb,
+ * master tape warble.
  *
  * Threading: everything except dub_siren_process() belongs to the control
  * task. Control edits a private state, then dub_siren_commit() publishes a
@@ -20,7 +21,7 @@ enum dub_param {
     DUB_WARBLE,    /* PRESETS : master tape wow/flutter, percent */
     DUB_WAVE,      /* EDIT    : square, saw, triangle, sine     */
     DUB_SHAPE,     /* LFO     : LFO shape                       */
-    DUB_DIVE,      /* ENV     : pitch dive on release, off/on   */
+    DUB_SPRING,    /* ENV     : spring reverb, off/on          */
     DUB_PARAMS
 };
 struct dub_param_info { const char *name; uint8_t min, max; };

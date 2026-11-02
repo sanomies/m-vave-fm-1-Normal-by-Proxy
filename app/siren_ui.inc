@@ -4,7 +4,7 @@
  *
  *   PLAY (hold) / KEYS  sound the siren      ARP    latch on/off
  *   REC (hold)          spiral (runaway echo) HOME   kill siren + echo
- *   EDIT  wave          LFO  LFO shape        ENV    dive on/off
+ *   EDIT  wave          LFO  LFO shape        ENV    spring reverb on/off
  *   OCT -/+             keyboard octave
  *   SELECT pitch   ALGO decay   K1 rate   K2 depth   K3 echo   K4 feedback
  *   PRESETS warble          MASTER volume */
@@ -13,9 +13,6 @@
 static const uint8_t siren_encoder_param[7] = {
     DUB_PITCH, DUB_DECAY, DUB_RATE, DUB_DEPTH, DUB_ECHO, DUB_FEEDBACK, DUB_WARBLE
 };
-/* Screen rows: parameter and the control that changes it. */
-static const uint8_t siren_row_param[6] = {DUB_PITCH, DUB_DECAY, DUB_WARBLE, DUB_WAVE, DUB_SHAPE, DUB_DIVE};
-static const char *const siren_row_control[6] = {"SELECT", "ALGO", "PRESETS", "EDIT", "LFO", "ENV"};
 static unsigned siren_trigger_on, siren_spiral_on;
 static int siren_octave;
 static uint8_t siren_key_note[27];
@@ -50,7 +47,7 @@ static void siren_controls(const struct fm1_controls *c, uint32_t now)
     }
     if (pressed & BUTTON(EDIT)) dub_siren_param_cycle(DUB_WAVE);
     if (pressed & BUTTON(LFO)) dub_siren_param_cycle(DUB_SHAPE);
-    if (pressed & BUTTON(ENV)) dub_siren_param_cycle(DUB_DIVE);
+    if (pressed & BUTTON(ENV)) dub_siren_param_cycle(DUB_SPRING);
     if (pressed & BUTTON(ARP)) dub_siren_latch(!dub_siren_latched());
     if (pressed & (BUTTON(OCT_DOWN) | BUTTON(OCT_UP)))
         siren_octave = clamp(siren_octave + !!(pressed & BUTTON(OCT_UP)) - !!(pressed & BUTTON(OCT_DOWN)), -3, 3);
@@ -92,7 +89,7 @@ static void siren_leds(void)
         if (changed & (1U << key)) fm1_led_set(key + 14, (bits >> key) & 1U);
     led_cache = bits;
     bits = ((dub_siren_gate() != 0) << PLAY) | ((dub_siren_latched() != 0) << ARP)
-        | ((siren_spiral_on != 0) << REC) | ((dub_siren_param(DUB_DIVE) != 0) << ENV)
+        | ((siren_spiral_on != 0) << REC) | ((dub_siren_param(DUB_SPRING) != 0) << ENV)
         | ((siren_octave < 0) << OCT_DOWN) | ((siren_octave > 0) << OCT_UP);
     changed = bits ^ button_led_cache;
     for (unsigned key = 0; key < 14; ++key)
@@ -164,12 +161,12 @@ static void siren_draw(void)
         siren_scope_draw();
     }
 
-    /* Status: wave / LFO shape, then only what is active right now. */
+    /* Status: wave / LFO shape, then only what is switched on right now. */
     char wave[12], shape[12], line[40];
     dub_siren_param_text(DUB_WAVE, wave);
     dub_siren_param_text(DUB_SHAPE, shape);
     if (notice && (int32_t)(frame_time - notice_until) >= 0) notice = NULL;
-    unsigned flags = dub_siren_latched() | (dub_siren_param(DUB_DIVE) << 1) | (siren_spiral_on << 2) |
+    unsigned flags = dub_siren_latched() | (dub_siren_param(DUB_SPRING) << 1) | (siren_spiral_on << 2) |
                      ((unsigned)(siren_octave + 3) << 3);
     uint32_t status = signature(signature(flags, wave, (unsigned)strlen(wave)), shape, (unsigned)strlen(shape));
     if (notice) status = signature(status, notice, (unsigned)strlen(notice));
@@ -183,7 +180,7 @@ static void siren_draw(void)
         else {
             if (siren_spiral_on) { x -= 36; text(x, 170, "SPIRAL", 1, 0xf800, BACK); x -= 6; }
             if (dub_siren_latched()) { x -= 30; text(x, 170, "LATCH", 1, AMBER, BACK); x -= 6; }
-            if (dub_siren_param(DUB_DIVE)) { x -= 24; text(x, 170, "DIVE", 1, AMBER, BACK); x -= 6; }
+            if (dub_siren_param(DUB_SPRING)) { x -= 36; text(x, 170, "SPRING", 1, AMBER, BACK); x -= 6; }
             if (siren_octave) {
                 char oct[6] = {'O', 'C', 'T', siren_octave < 0 ? '-' : '+',
                                (char)('0' + (siren_octave < 0 ? -siren_octave : siren_octave)), 0};
@@ -196,5 +193,114 @@ static void siren_draw(void)
         char value[12];
         dub_siren_param_text(siren_encoder_param[2 + i], value);
         knob(i, dub_siren_param_info(siren_encoder_param[2 + i])->name, value, colors[i]);
+    }
+}
+
+/* ---- Intro: tape-echo panel, spinning reels, three heads, echoing title ---- */
+enum { INTRO_MS = 2600 };
+enum {
+    INTRO_PANEL = 0x1943,  /* dark olive */
+    INTRO_CREAM = 0xf739, INTRO_CREAM_DIM = 0xad10, INTRO_TAPE = 0x4163, INTRO_SILVER = 0xbdf7,
+    INTRO_GHOST1 = 0x9366, INTRO_GHOST2 = 0x6aa5, INTRO_GHOST3 = 0x4205, INTRO_INK = 0x2104
+};
+/* The title hits, then echoes three times, like the repeats of a tape echo. */
+static const uint16_t intro_hit_ms[4] = {250, 700, 1150, 1600};
+static const uint8_t intro_hit_level[4] = {100, 72, 52, 37};
+static const int8_t intro_cos[24] = {64, 62, 55, 45, 32, 17, 0, -17, -32, -45, -55, -62,
+                                     -64, -62, -55, -45, -32, -17, 0, 17, 32, 45, 55, 62};
+
+static void intro_disk(int cx, int cy, int r, uint16_t color)
+{
+    for (int dy = -r; dy <= r; ++dy) {
+        int y = cy + dy;
+        if (paint_rendering && (y < (int)paint_top || y >= (int)(paint_top + PAINT_ROWS))) continue;
+        int rr = r * r - dy * dy, dx = r;
+        while (dx > 0 && dx * dx > rr) --dx;
+        paint_fill((unsigned)(cx - dx), (unsigned)y, (unsigned)(2 * dx + 1), 1, color);
+    }
+}
+static void intro_reel(int cx, int cy, int pack, unsigned angle)
+{
+    intro_disk(cx, cy, 34, INTRO_CREAM_DIM);
+    intro_disk(cx, cy, 32, INTRO_PANEL);
+    intro_disk(cx, cy, pack, INTRO_TAPE);
+    for (unsigned spoke = 0; spoke < 3; ++spoke) {
+        unsigned a = (angle + spoke * 8U) % 24U;
+        int c = intro_cos[a], s = intro_cos[(a + 18U) % 24U];
+        int x0 = cx + c * 9 / 64, y0 = cy + s * 9 / 64, x1 = cx + c * 31 / 64, y1 = cy + s * 31 / 64;
+        line(x0, y0, x1, y1, INTRO_CREAM);
+        line(x0 + 1, y0, x1 + 1, y1, INTRO_CREAM);
+    }
+    intro_disk(cx, cy, 8, INTRO_SILVER);
+    intro_disk(cx, cy, 3, INTRO_PANEL);
+}
+/* Transparent glyphs (A-Z, space), so echo copies can overlap. */
+static void intro_glyphs(unsigned x, unsigned y, const char *s, unsigned scale, uint16_t color)
+{
+    for (; *s; ++s, x += 6U * scale) {
+        if (*s < 'A' || *s > 'Z') continue;
+        const uint8_t *shape = font[10 + *s - 'A'];
+        for (unsigned col = 0; col < 5; ++col)
+            for (unsigned row = 0; row < 7; ++row)
+                if (shape[col] & (1U << row))
+                    paint_fill(x + col * scale, y + row * scale, scale, scale, color);
+    }
+}
+static void siren_intro_draw(void)
+{
+    uint32_t t = frame_time - boot_started;
+    unsigned stage = 0, lit = 0, level = 0;
+    for (unsigned k = 0; k < 4; ++k) {
+        if (t < intro_hit_ms[k]) continue;
+        stage = k + 1;
+        uint32_t since = t - intro_hit_ms[k];
+        if (k && since < 220U) lit |= 1U << (k - 1);
+        if (since < 300U) level += intro_hit_level[k] * (300U - since) / 300U;
+    }
+    if (level > 100) level = 100;
+
+    if (cache->title_cache != 0x1A7E0U) {        /* static panel */
+        cache->title_cache = 0x1A7E0U;
+        paint_fill(0, 0, 240, 240, INTRO_PANEL);
+        paint_fill(8, 6, 224, 1, INTRO_CREAM_DIM);
+        paint_fill(8, 233, 224, 1, INTRO_CREAM_DIM);
+        text(45, 166, "TAPE ECHO + SPRING REVERB", 1, INTRO_CREAM_DIM, INTRO_PANEL);
+    }
+    unsigned angle = (t / 40U) % 24U;            /* reels: one spoke step per 40 ms */
+    if (cache->header_cache != angle) {
+        cache->header_cache = angle;
+        paint_fill(30, 22, 180, 82, INTRO_PANEL);
+        intro_reel(70, 60, 28, angle);
+        intro_reel(170, 60, 16, angle);
+        /* Tape path from both packs, across the heads. */
+        paint_fill(42, 60, 2, 42, INTRO_TAPE);
+        paint_fill(185, 60, 2, 42, INTRO_TAPE);
+        paint_fill(42, 100, 145, 2, INTRO_TAPE);
+        intro_disk(43, 100, 3, INTRO_SILVER);
+        intro_disk(186, 100, 3, INTRO_SILVER);
+    }
+    if (cache->seq_cache != lit) {               /* playback heads light per repeat */
+        cache->seq_cache = lit;
+        for (unsigned k = 0; k < 3; ++k)
+            paint_fill(96 + k * 17U, 104, 11, 8, (lit >> k) & 1U ? AMBER : INTRO_SILVER);
+    }
+    if (cache->middle_cache != stage) {          /* title with echo ghosts */
+        cache->middle_cache = stage;
+        paint_fill(0, 116, 240, 46, INTRO_PANEL);
+        static const uint16_t ghost[3] = {INTRO_GHOST1, INTRO_GHOST2, INTRO_GHOST3};
+        for (unsigned k = 3; k >= 1; --k)
+            if (stage > k) intro_glyphs(10 + 3U * k, 120 + 3U * k, "DUB SIREN", 4, ghost[k - 1]);
+        if (stage) intro_glyphs(10, 120, "DUB SIREN", 4, INTRO_CREAM);
+    }
+    unsigned tip = 58 + level * 124U / 100U;     /* VU needle bounces with each repeat */
+    if (cache->hint_cache != tip) {
+        cache->hint_cache = tip;
+        paint_fill(44, 182, 152, 44, INTRO_CREAM);
+        frame(44, 182, 152, 44, INTRO_INK);
+        for (unsigned i = 0; i <= 10; ++i)
+            paint_fill(58 + i * 12U, 187, 1, i & 1U ? 4 : 7, i >= 8 ? 0xf800 : INTRO_INK);
+        text(176, 214, "VU", 1, INTRO_INK, INTRO_CREAM);
+        line(120, 224, (int)tip, 192, INTRO_INK);
+        line(121, 224, (int)tip + 1, 192, INTRO_INK);
     }
 }
