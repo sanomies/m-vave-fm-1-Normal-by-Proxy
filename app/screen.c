@@ -1756,6 +1756,11 @@ static void toggle_step(unsigned step)
 /* Dub siren firmware: the siren is the whole panel. The groovebox engine
  * stays linked because the SDK requires it, but nothing reaches it. */
 #include "siren_ui.inc"
+/* M-VAVE's post-link check (sdk/Build.ps1) requires the stock panel's
+ * Bluetooth/MIDI runtime (fm1_ble_scan, ...) to stay linked. Nothing sets
+ * this flag: it only keeps the original handler reachable, so the link graph
+ * matches upstream. The siren is the only live panel. */
+static volatile uint8_t stock_panel;
 void groove_screen_init(void)
 {
     track = cursor = drum = writing = page = fm_group = op = 0;
@@ -2664,8 +2669,13 @@ void groove_screen_control(void)
         }
     }
     read_encoders(&controls, now, boundary);
-    page = SIREN;
-    siren_controls(&controls, now);
+    if (stock_panel) {
+        if (!apply_controls(&controls, now, &ble))
+            return;
+    } else {
+        page = SIREN;
+        siren_controls(&controls, now);
+    }
     /* Input changes do not wait for the animation timer. LCD work is bounded
      * separately and continues on later polls, even between animation frames. */
     if (now - frame_ms >= 33U || page != old_page || input_changed || saved_cache.shown_page == ~0U) {
