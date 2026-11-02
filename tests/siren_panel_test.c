@@ -95,20 +95,35 @@ int main(int argc, char **argv)
     tap(ENV);
     CHECK(dub_siren_param(DUB_SPRING) == 42 && led(ENV), "ENV tap did not restore 42%%");
 
-    /* WAVE / LFO boxes flash on change. */
-    tap(EDIT); render(0.1); /* 300 ms flash; capture() would wait past it */
+    /* LFO button = waveform, EDIT tap = LFO shape; boxes flash on change. */
+    char before[12]; dub_siren_param_text(DUB_SHAPE, before);
+    tap(LFO); render(0.1); /* 300 ms flash; capture() would wait past it */
     unsigned flash = 0;
-    for (unsigned y = 165; y < 180; ++y) for (unsigned x = 8; x < 78; ++x) flash += sim_pixels()[y * 240 + x] == 0x07ff;
+    for (unsigned y = 156; y < 169; ++y) for (unsigned x = 9; x < 91; ++x) flash += sim_pixels()[y * 240 + x] == 0xfd80;
     {   /* keep a picture of the flash */
         char path[512]; snprintf(path, sizeof path, "%s/lcd_box_flash.raw", dir);
         FILE *f = fopen(path, "wb"); if (f) { fwrite(sim_pixels(), 2, 240 * 240, f); fclose(f); }
     }
     render(0.4); capture("lcd_edited");
     unsigned steady = 0;
-    for (unsigned y = 165; y < 180; ++y) for (unsigned x = 8; x < 78; ++x) steady += sim_pixels()[y * 240 + x] == 0x07ff;
-    printf("wave box: %u accent pixels while flashing, %u after\n", flash, steady);
-    CHECK(flash > 500 && steady == 0, "wave box flash (%u / %u)", flash, steady);
-    tap(LFO);
+    for (unsigned y = 156; y < 169; ++y) for (unsigned x = 9; x < 91; ++x) steady += sim_pixels()[y * 240 + x] == 0xfd80;
+    printf("wave box: %u bright pixels while flashing, %u after\n", flash, steady);
+    CHECK(flash > 700 && steady < 250, "wave box flash (%u / %u)", flash, steady);
+    char now_shape[12]; dub_siren_param_text(DUB_SHAPE, now_shape);
+    CHECK(!strcmp(before, now_shape), "LFO button changed the LFO shape");
+    tap(EDIT);
+    dub_siren_param_text(DUB_SHAPE, now_shape);
+    CHECK(strcmp(before, now_shape), "EDIT tap did not change the LFO shape");
+    /* EDIT hold: LFO restart <-> free, without changing the shape. */
+    CHECK(dub_siren_param(DUB_LFO_FREE) == 0, "LFO starts in restart mode");
+    button(EDIT, 1); render(0.6);
+    CHECK(dub_siren_param(DUB_LFO_FREE) == 1 && led(EDIT), "EDIT hold did not set FREE");
+    capture("lcd_lfo_free");
+    button(EDIT, 0);
+    char after_hold[12]; dub_siren_param_text(DUB_SHAPE, after_hold);
+    CHECK(!strcmp(after_hold, now_shape), "EDIT hold also changed the shape");
+    button(EDIT, 1); render(0.6); button(EDIT, 0);
+    CHECK(dub_siren_param(DUB_LFO_FREE) == 0 && !led(EDIT), "EDIT hold did not return to RESTART");
 
     /* Latch and spiral. */
     tap(ARP); key(12, 1); render(0.1); key(12, 0);
@@ -130,22 +145,19 @@ int main(int argc, char **argv)
     CHECK(engine < 1e-6, "instrument audio leaked (rms %.6f)", engine);
     CHECK(page() == PAGE_SIREN, "page left the siren");
 
-    /* Intro animation (bit 1 = play the startup screen), then the siren. */
+    /* Intro (bit 1 = play the startup screen): amber reels + name, then the
+     * siren. The reel hub at (88, 88) is bright amber only during the intro. */
     sim_boot(3);
-    render(0.15); capture("intro_1_hit");
-    unsigned olive = 0;
-    for (unsigned i = 0; i < 240 * 240; ++i) olive += sim_pixels()[i] == 0x1943;
-    CHECK(olive > 20000, "intro panel not drawn (%u olive pixels)", olive);
-    render(0.15); capture("intro_2_echo");    /* ~0.8 s: first repeat, head 1 lit */
-    render(0.25); capture("intro_3_repeats"); /* ~1.3 s: second repeat, head 2 lit */
-    render(1.6);
-    olive = 0;
-    for (unsigned i = 0; i < 240 * 240; ++i) olive += sim_pixels()[i] == 0x1943;
-    CHECK(olive == 0, "intro did not hand over to the siren (%u olive pixels)", olive);
+    render(0.2); capture("intro_1");
+    CHECK(sim_pixels()[88 * 240 + 88] == 0xfd80, "intro reels not drawn");
+    render(0.3); capture("intro_2_name");
+    unsigned name = 0;
+    for (unsigned y = 145; y < 172; ++y) for (unsigned x = 20; x < 220; ++x) name += sim_pixels()[y * 240 + x] == 0xfd80;
+    CHECK(name > 400, "intro name not drawn (%u px)", name);
+    render(1.8);
+    CHECK(sim_pixels()[88 * 240 + 88] != 0xfd80, "intro did not hand over to the siren");
     sim_boot(3); render(0.3); tap(PLAY); render(0.3);
-    olive = 0;
-    for (unsigned i = 0; i < 240 * 240; ++i) olive += sim_pixels()[i] == 0x1943;
-    CHECK(olive == 0, "a button did not skip the intro");
+    CHECK(sim_pixels()[88 * 240 + 88] != 0xfd80, "a button did not skip the intro");
 
     printf(failures ? "\n%d FAILURE(S)\n" : "\nALL PANEL TESTS PASSED\n", failures);
     return failures != 0;

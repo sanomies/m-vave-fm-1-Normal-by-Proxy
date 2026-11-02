@@ -45,7 +45,7 @@ struct dub_audio_params {
     int32_t pitch_q20, release_q28, depth_q20, spring_mix_q15;
     uint32_t lfo_increment;
     int32_t echo_delay_q16, echo_wow_q16, feedback_q15, tape_wow_q16, tape_flutter_q16, tape_jitter_q16;
-    uint32_t wave, shape, gate, trigger, kill;
+    uint32_t wave, shape, lfo_free, gate, trigger, kill;
 };
 static struct dub_audio_params published[2];
 static volatile uint32_t published_index;
@@ -244,7 +244,7 @@ FM1_AUDIO_CODE void dub_siren_process(int32_t *output)
     }
     if (p->trigger != dsp.trigger_seen) {
         dsp.trigger_seen = p->trigger;
-        dsp.lfo_phase = 0;
+        if (!p->lfo_free) dsp.lfo_phase = 0; /* restart mode: same sweep every note */
     }
     if (!dsp.random) dsp.random = 0x1234567U;
     if (!dsp.echo_delay_q16) dsp.echo_delay_q16 = p->echo_delay_q16;
@@ -385,10 +385,10 @@ FM1_AUDIO_CODE void dub_siren_process(int32_t *output)
 static const struct dub_param_info info[DUB_PARAMS] = {
     {"PITCH", 36, 96}, {"DECAY", 0, 127}, {"RATE", 0, 127}, {"DEPTH", 0, 36},
     {"ECHO", 4, DUB_ECHO_MAX_MS / 10U}, {"FEEDBACK", 0, 100}, {"WARBLE", 0, 100},
-    {"WAVE", 0, WAVES - 1}, {"LFO", 0, LFO_SHAPES - 1}, {"SPRING", 0, 100},
+    {"WAVE", 0, WAVES - 1}, {"LFO", 0, LFO_SHAPES - 1}, {"SPRING", 0, 100}, {"LFO MODE", 0, 1},
 };
 /* The classic: square siren, falling whoop, 3/8-ish echo, a bit of tape. */
-static const uint8_t defaults[DUB_PARAMS] = {72, 80, 84, 12, 38, 80, 35, WAVE_SQUARE, LFO_DOWN, 40};
+static const uint8_t defaults[DUB_PARAMS] = {72, 80, 84, 12, 38, 80, 35, WAVE_SQUARE, LFO_DOWN, 40, 0};
 static uint8_t patch[DUB_PARAMS];
 static uint8_t key_stack[32];
 static unsigned key_count, trigger_held, latched, latch_note, spiral_on, gate_on, last_note;
@@ -493,6 +493,7 @@ void dub_siren_commit(void)
     a->tape_jitter_q16 = (int32_t)(((200U + warble * 6U) << 16) / 100U);
     a->wave = patch[DUB_WAVE];
     a->shape = patch[DUB_SHAPE];
+    a->lfo_free = patch[DUB_LFO_FREE];
     a->gate = gate_on;
     a->trigger = trigger_counter;
     a->kill = kill_counter;
@@ -527,6 +528,7 @@ void dub_siren_param_text(unsigned param, char out[12])
     if (param == DUB_WAVE) put_text(out, waves[v]);
     else if (param == DUB_SHAPE) put_text(out, shapes[v]);
     else if (param == DUB_SPRING && !v) put_text(out, "OFF");
+    else if (param == DUB_LFO_FREE) put_text(out, v ? "FREE" : "RESTART");
     else if (param == DUB_PITCH) {
         char *p = out;
         *p++ = names[(v % 12U) * 2U];

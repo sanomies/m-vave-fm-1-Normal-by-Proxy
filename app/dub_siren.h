@@ -19,9 +19,10 @@ enum dub_param {
     DUB_ECHO,      /* K3      : echo time, 10 ms units          */
     DUB_FEEDBACK,  /* K4      : echo feedback, percent          */
     DUB_WARBLE,    /* PRESETS : master tape wow/flutter, percent */
-    DUB_WAVE,      /* EDIT    : square, saw, triangle, sine     */
-    DUB_SHAPE,     /* LFO     : LFO shape                       */
-    DUB_SPRING,    /* ENV     : spring reverb, off/on          */
+    DUB_WAVE,      /* LFO     : square, saw, triangle, sine     */
+    DUB_SHAPE,     /* EDIT    : LFO shape                       */
+    DUB_SPRING,    /* ENV     : spring reverb level, percent    */
+    DUB_LFO_FREE,  /* EDIT (hold): LFO restarts per note / free */
     DUB_PARAMS
 };
 struct dub_param_info { const char *name; uint8_t min, max; };

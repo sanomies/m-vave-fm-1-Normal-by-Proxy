@@ -12,8 +12,8 @@ It has a tape echo that keeps repeating and a tape warble on the master output.
 | **ARP** | Latch on/off: the siren keeps going, and keys still change pitch |
 | **REC** (hold) | Spiral: the echo runs away into howling self-oscillation |
 | **HOME** | Kill: silence the siren and wipe the echo instantly |
-| **EDIT** | Waveform: square, saw, triangle, sine |
-| **LFO** | LFO shape: square (two-tone), triangle, sine, ramp up, ramp down (whoop), random |
+| **LFO** | Waveform: square, saw, triangle, sine |
+| **EDIT** | Tap: LFO shape: square (two-tone), triangle, sine, ramp up, ramp down (whoop), random. Hold ½ s: LFO restart ↔ free-running (EDIT light = free) |
 | **ENV** | Tap: spring reverb off / back on. Hold + turn any knob: spring level 0–100% (40% at power-on) |
 | **SELECT** | Pitch |
 | **ALGO** | Decay (10 ms – 6 s) |
@@ -24,22 +24,33 @@ It has a tape echo that keeps repeating and a tape warble on the master output.
 
 ## Intro
 
-At power-on, a tape-echo panel animates for about 2.6 seconds: spinning reels, the tape running
-over three playback heads, and "DUB SIREN" hitting and then echoing three times. Each repeat
-lights the next head and kicks the VU needle. Any button, key or knob skips it.
+At power-on, two amber tape reels turn while BOMBACLAART fades in, for about 2.2 seconds.
+Any button, key or knob skips it.
 
 ## Screen
 
-- **Top:** PITCH, DECAY, WARBLE and SPRING. SPRING turns cyan while ENV is held.
+Amber monochrome with a soft glow on the bright parts, like an old amber terminal.
+
+- **Top:** PITCH, DECAY, WARBLE and SPRING. SPRING is underlined while ENV is held.
 - **Middle:** a live oscilloscope of what you hear. It locks onto the waveform so it stands
   still, and zooms in automatically so the echo tail stays visible as it fades. The trace
   dims once the siren is released and only the echo is ringing.
-- **Wave / LFO:** two fixed-width boxes; each flashes briefly when it changes. LATCH, SPIRAL
-  and OCT appear to the right only while active.
+- **Wave / LFO:** two fixed-width boxes, each with a small waveform icon; a box inverts briefly
+  when it changes. FREE appears next to them while the LFO is free-running. One quiet line
+  below shows LATCH, SPIRAL and OCT only while they're active.
 - **Bottom:** RATE, DEPTH, ECHO and FEEDBACK, above K1–K4.
 
 Power-on sound is a classic square-wave whoop with a 380 ms echo at 80% feedback and a
 little tape warble. Settings are not saved; power-on always starts from that sound.
+
+## LFO restart vs free
+
+- **Restart (default):** every fresh note starts the LFO from the top of its cycle, so each hit
+  has the same shape.
+- **Free-running:** the LFO keeps going between notes, so each press lands somewhere different
+  in the sweep.
+
+Both are found on real dub sirens. Gliding between held keys never restarts it.
 
 ## The sound
 
