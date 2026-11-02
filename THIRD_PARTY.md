@@ -15,6 +15,7 @@ Project-owned public APP sources: [GPLv3 with the FM1 SDK linking exception](LIC
 | Native compiler runtime | `sdk/lib/libcompiler_rt.a`; identified compiler-rt routines, legacy MIT / University of Illinois-NCSA notices below.  |
 | micro-ecc | Identified routines in `sdk/lib/libfm1_engine.a`; BSD-2-Clause notice below. |
 | JieLi SDK material | Identified AC79 SDK material retains its upstream terms; see SDK notices below. |
+| Silkscreen font | [Silkscreen](https://github.com/googlefonts/silkscreen), Copyright 2001 The Silkscreen Project Authors, SIL Open Font License 1.1 ([fonts/Silkscreen-OFL.txt](fonts/Silkscreen-OFL.txt)); converted to the bitmap table `app/silkscreen_font.inc` by `tools/gen_silkscreen_font.py`. |
 | APP / open web engine tuning | Incorporates contributions by [Vikram Rojo (PR #2)](https://github.com/m-vave/fm1_open/pull/2), with FM1 integration changes (2026-10-17). Original file licenses and notices are retained. |
 | Configuration resource | `sdk/tools/pack/cfg_tool.bin`, identical to the file in the identified official JieLi Apache-2.0 SDK distribution; see below. |
 | Boot/update resources and recovery firmware | `sdk/tools/pack/uboot.boot`, `ota.bin`, `boot-config.bin`, and `sdk/firmware/FM-1_015.fwsc`, Apache-2.0; see the resource terms below. |

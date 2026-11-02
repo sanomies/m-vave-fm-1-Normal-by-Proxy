@@ -18,8 +18,8 @@ It has a tape echo that keeps repeating and a tape warble on the master output.
 | **SELECT** | Pitch |
 | **ALGO** | Decay (10 ms – 6 s) |
 | **K1 / K2** | LFO rate (0.05–25 Hz) / LFO depth (0–36 semitones) |
-| **K3 / K4** | Echo time (40–740 ms, bends pitch like tape while you turn it) / Echo feedback |
-| **PRESETS** | Warble: master tape wow and flutter |
+| **K3 / K4** | Echo time (40–740 ms; glides smoothly and bends pitch like a tape motor while you turn it) / Echo feedback (shown as FDBK) |
+| **PRESETS** | Warble: cassette-style pitch drift on the whole output |
 | **MASTER** | Volume |
 
 ## Intro
@@ -29,7 +29,8 @@ Any button, key or knob skips it.
 
 ## Screen
 
-Amber monochrome with a soft glow on the bright parts, like an old amber terminal.
+Amber monochrome with a soft glow on the bright parts, like an old amber terminal. Text is set in
+[Silkscreen](https://github.com/googlefonts/silkscreen) (SIL OFL), a pixel font, at 2× size.
 
 - **Top:** PITCH, DECAY, WARBLE and SPRING. SPRING is underlined while ENV is held.
 - **Middle:** a live oscilloscope of what you hear. It locks onto the waveform so it stands
@@ -74,8 +75,11 @@ Both are found on real dub sirens. Gliding between held keys never restarts it.
   springs are cross-panned. Left/right correlation is about 0.8, the image stays centred, and the
   mono sum loses less than half a dB. The echo feedback loop itself stays mono, so the repeats
   never smear apart.
-- **Master tape:** drive, then a wow and flutter stage (0.55 + 1.37 Hz wow, 6.8 Hz flutter;
-  up to ±50 cents at 100%), then a 9.5 kHz high cut. The output peaks at about −2.5 dBFS.
+- **Master tape:** drive, then a cassette stage, then a 9.5 kHz high cut. The output peaks at
+  about −2.5 dBFS. The cassette stage is a short delay with no feedback whose time drifts on
+  smooth random noise, so the pitch wanders up and down irregularly like a worn cassette rather
+  than in a regular vibrato cycle. Slow wow (mostly 0.3–2 Hz) plus a faint faster flutter.
+  WARBLE sets the depth: about 30 cents of drift at the default 35%, up to about 90 cents at 100%.
 
 The siren also comes out over USB audio, so you can record it on a computer.
 

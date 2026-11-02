@@ -2,6 +2,7 @@
 /* Host test for app/dub_siren.c: numeric invariants plus WAV renders.
  * Build with tests/run_host_tests.sh. */
 #include "dub_siren.h"
+int32_t dub_siren_test_echo_delay(void);
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -222,6 +223,29 @@ int main(int argc, char **argv)
         CHECK(loss > -1.2, "mono sum loses %.2f dB", loss);
         wav("stereo_default", &t);
         free(t.pcm);
+    }
+
+    /* 5d. Echo time glides like tape: turning ECHO one detent every ~61 ms
+     *     bends the echo pitch, but without a kick per detent. */
+    {
+        reset(); set(DUB_WARBLE, 0); set(DUB_ECHO, 30);
+        int32_t o[FM1_BLOCK_WORDS]; double prev_delay = 0, prev_cents = 0, worst = 0, peak = 0;
+        for (unsigned b = 0; b < 1400; ++b) {
+            double secs = b * 128 / 44100.0;
+            if (secs > 1.0 && secs < 2.0 && b % 21 == 0) dub_siren_param_edit(DUB_ECHO, 1);
+            dub_siren_commit(); dub_siren_process(o);
+            double d = dub_siren_test_echo_delay() / 65536.0;
+            if (b > 300) {
+                double cents = 1200 * log2(1.0 - (d - prev_delay) / 64.0);
+                if (fabs(cents) > peak) peak = fabs(cents);
+                if (b > 301 && fabs(cents - prev_cents) > worst) worst = fabs(cents - prev_cents);
+                prev_cents = cents;
+            }
+            prev_delay = d;
+        }
+        printf("echo glide: bend up to %.0f cents, worst kick %.2f cents per block\n", peak, worst);
+        CHECK(peak > 100, "turning ECHO no longer bends the echo");
+        CHECK(worst < 10, "echo glide is choppy (kick %.1f cents per block)", worst);
     }
 
     /* 6. SPIRAL runs away, stays bounded; HOME kill silences at once. */

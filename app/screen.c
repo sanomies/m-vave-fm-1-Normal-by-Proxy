@@ -1579,7 +1579,8 @@ static void draw_page_body(const struct fm1_ble_status *ble)
 static void draw_page(const struct fm1_ble_status *ble)
 {
     draw_page_body(ble);
-    if (boot_active || (paint_rendering && paint_top >= 30)) return;
+    /* The stock hold-progress bar (rows 27-28) is not part of the siren page. */
+    if (boot_active || page == SIREN || (paint_rendering && paint_top >= 30)) return;
     uint32_t since = 0;
     unsigned active = 1;
     if (glo_down && !glo_used) since = glo_ms;

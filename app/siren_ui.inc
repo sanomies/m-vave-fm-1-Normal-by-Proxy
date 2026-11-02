@@ -10,6 +10,7 @@
  *   SELECT pitch   ALGO decay   K1 rate   K2 depth   K3 echo   K4 feedback
  *   PRESETS warble          MASTER volume */
 #include "dub_siren.h"
+#include "silkscreen_font.inc"
 
 /* ---- Amber monochrome palette (RGB565) ---------------------------------- */
 enum {
@@ -25,7 +26,7 @@ enum {
 static const uint8_t siren_encoder_param[7] = {
     DUB_PITCH, DUB_DECAY, DUB_RATE, DUB_DEPTH, DUB_ECHO, DUB_FEEDBACK, DUB_WARBLE
 };
-enum { SCOPE_X = 8, SCOPE_Y = 34, SCOPE_W = 224, SCOPE_H = 116, SCOPE_MID = SCOPE_Y + SCOPE_H / 2 };
+enum { SCOPE_X = 8, SCOPE_Y = 35, SCOPE_W = 224, SCOPE_H = 102, SCOPE_MID = SCOPE_Y + SCOPE_H / 2 };
 enum { HOLD_MS = 500 };
 static uint8_t siren_scope_y[SCOPE_W];
 static uint32_t siren_scope_gain = 4000;
@@ -148,34 +149,38 @@ static void siren_leds(void)
 }
 
 /* ---- Amber drawing helpers ---------------------------------------------- */
-static const uint8_t *siren_glyph(char c)
+/* Silkscreen (SIL OFL): 5 px cap height, proportional widths. */
+static const uint8_t *silk_glyph(char c)
 {
-    static const uint8_t blank[5] = {0};
-    if (c >= '0' && c <= '9') return font[c - '0'];
     if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
-    if (c >= 'A' && c <= 'Z') return font[10 + c - 'A'];
-    for (unsigned i = 0; i < sizeof punctuation / sizeof punctuation[0]; ++i)
-        if ((uint8_t)c == punctuation[i][0]) return punctuation[i] + 1;
-    return blank;
+    const char *at = c ? strchr(silk_chars, c) : NULL;
+    return silk_glyphs[at ? (unsigned)(at - silk_chars) : 26U + 10U]; /* unknown: space */
 }
-/* Transparent text with an optional two-step halo: the amber "glow". The
- * caller has already cleared the area to SIREN_BG. */
+static unsigned silk_width(const char *s, unsigned scale)
+{
+    unsigned w = 0;
+    for (; *s; ++s) w += silk_glyph(*s)[0] + 1U;
+    return w ? (w - 1U) * scale : 0;
+}
+/* Transparent Silkscreen text with an optional two-step halo: the amber
+ * "glow". The caller has already cleared the area to SIREN_BG. */
 static void glow_text(unsigned x, unsigned y, const char *s, unsigned scale, uint16_t color, unsigned glow)
 {
-    unsigned h = 7U * scale;
+    unsigned h = 5U * scale;
     if (paint_rendering && (y + h + 2U <= paint_top || y >= paint_top + PAINT_ROWS + 2U)) return;
     for (unsigned pass = glow ? 0U : 2U; pass < 3U; ++pass) {
         unsigned cx = x;
-        for (const char *c = s; *c; ++c, cx += 6U * scale) {
-            const uint8_t *shape = siren_glyph(*c);
-            for (unsigned col = 0; col < 5; ++col)
-                for (unsigned row = 0; row < 7; ++row) {
-                    if (!(shape[col] & (1U << row))) continue;
+        for (const char *c = s; *c; ++c) {
+            const uint8_t *g = silk_glyph(*c);
+            for (unsigned col = 0; col < g[0]; ++col)
+                for (unsigned row = 0; row < 5; ++row) {
+                    if (!(g[1 + col] & (1U << row))) continue;
                     unsigned px = cx + col * scale, py = y + row * scale;
                     if (pass == 0) paint_fill(px - 2U, py - 2U, scale + 4U, scale + 4U, GLOW_OUTER);
                     else if (pass == 1) paint_fill(px - 1U, py - 1U, scale + 2U, scale + 2U, GLOW_INNER);
                     else paint_fill(px, py, scale, scale, color);
                 }
+            cx += (g[0] + 1U) * scale;
         }
     }
 }
@@ -241,8 +246,12 @@ static void siren_scope_draw(void)
             else paint_fill(SCOPE_X + x, top, 1, bottom - top + 1U, live ? AMBER_HI : AMBER_MID);
         }
 }
-/* Top row: label + glowing value; columns sized to their longest values. */
-static const uint8_t siren_value_x[4] = {8, 62, 130, 184}, siren_value_w[4] = {52, 66, 52, 52};
+/* Footer: four even 56 px columns, one above each knob K1-K4. */
+enum { COLUMN_W = 56 };
+static unsigned column_x(unsigned col) { return 4U + 59U * col; }
+/* Top row has no knobs to line up with: pack by real widest content
+ * (PITCH 40, DECAY 50, WARBLE 56, SPRING 54 px at 2x) with even gaps. */
+static const uint8_t top_x[4] = {4, 55, 116, 183}, top_w[4] = {40, 50, 56, 54};
 static void siren_value(unsigned col, unsigned param, unsigned active)
 {
     char value[12];
@@ -250,24 +259,23 @@ static void siren_value(unsigned col, unsigned param, unsigned active)
     uint32_t sig = signature(param + (active << 8), value, (unsigned)strlen(value));
     if (cache->row_cache[col] == sig) return;
     cache->row_cache[col] = sig;
-    unsigned x = siren_value_x[col], w = siren_value_w[col], n = (unsigned)strlen(value);
-    paint_fill(x - 2U, 1, w + 4U, 28, SIREN_BG);
-    glow_text(x, 3, dub_siren_param_info(param)->name, 1, active ? AMBER_HI : AMBER_MID, 0);
-    if (12U * n <= w + 2U) glow_text(x, 13, value, 2, AMBER_HI, 1);
-    else glow_text(x, 16, value, 1, AMBER_HI, 1);
+    unsigned x = top_x[col], w = top_w[col];
+    paint_fill(x - 2U, 0, w + 4U, 31, SIREN_BG);
+    glow_text(x, 2, dub_siren_param_info(param)->name, 2, active ? AMBER_HI : AMBER_MID, 0);
+    glow_text(x, 16, value, 2, AMBER_HI, 1);
     if (active) paint_fill(x, 28, w, 1, AMBER_HI);
 }
 /* Fixed-width box: icon + name. Inverts briefly after a change. */
+enum { BOX_Y = 141, BOX_H = 18 };
 static void siren_box(unsigned x, unsigned w, unsigned icon, const char *value, unsigned flash)
 {
-    enum { BOX_Y = 155, BOX_H = 15 };
     uint16_t ink = flash ? SIREN_BG : AMBER_HI;
     paint_fill(x, BOX_Y, w, BOX_H, flash ? AMBER_HI : SIREN_BG);
     frame(x, BOX_Y, w, BOX_H, flash ? AMBER_HI : AMBER_DIM);
-    siren_icon(x + 5, BOX_Y + 3, icon, ink);
-    glow_text(x + 22, BOX_Y + 4, value, 1, ink, 0);
+    siren_icon(x + 5, BOX_Y + 4, icon, ink);
+    glow_text(x + 22, BOX_Y + 4, value, 2, ink, 0);
 }
-/* Footer: the four knobs under the screen. */
+/* Footer: the four knobs under the screen. FEEDBACK is FDBK to fit 2x. */
 static void siren_knob(unsigned col, const char *label, const char *value)
 {
 #ifdef FM1_HOST_TEST
@@ -282,12 +290,11 @@ static void siren_knob(unsigned col, const char *label, const char *value)
     uint32_t sig = signature(signature(col, label, (unsigned)strlen(label)), value, (unsigned)strlen(value));
     if (cache->foot_cache[col] == sig) return;
     cache->foot_cache[col] = sig;
-    unsigned x = 6 + 59 * col;
-    paint_fill(x - 2U, 193, 58, 40, SIREN_BG);
-    paint_fill(x, 195, 54, 2, AMBER_DIM);
-    glow_text(x, 201, label, 1, AMBER_MID, 0);
-    if (strlen(value) <= 4) glow_text(x, 212, value, 2, AMBER_HI, 1);
-    else glow_text(x, 215, value, 1, AMBER_HI, 1);
+    unsigned x = column_x(col);
+    paint_fill(x - 2U, 186, COLUMN_W + 4U, 40, SIREN_BG);
+    paint_fill(x, 189, COLUMN_W, 2, AMBER_DIM);
+    glow_text(x, 196, label, 2, AMBER_MID, 0);
+    glow_text(x, 211, value, 2, AMBER_HI, 1);
 }
 static void siren_draw(void)
 {
@@ -295,8 +302,7 @@ static void siren_draw(void)
     if (cache->title_cache != 0xA3BE4U) {    /* background and rules */
         cache->title_cache = 0xA3BE4U;
         paint_fill(0, 0, 240, 240, SIREN_BG);
-        paint_fill(8, 31, 224, 1, AMBER_DIM);
-        paint_fill(8, 188, 224, 1, AMBER_DIM);
+        paint_fill(4, 32, 232, 1, AMBER_DIM);
     }
 
     siren_value(0, DUB_PITCH, 0);
@@ -326,34 +332,31 @@ static void siren_draw(void)
     unsigned flash = ((int32_t)(siren_box_flash[0] - frame_time) > 0) |
                      (((int32_t)(siren_box_flash[1] - frame_time) > 0) << 1);
     unsigned free_lfo = dub_siren_param(DUB_LFO_FREE);
-    uint32_t boxes = flash | (wave_v << 2) | (shape_v << 5) | (free_lfo << 8);
+    uint32_t boxes = flash | (wave_v << 2) | (shape_v << 5);
     if (cache->tile_cache[0] != boxes) {
         cache->tile_cache[0] = boxes;
-        siren_box(8, 84, wave_v, wave, flash & 1U);
-        siren_box(96, 92, 4U + shape_v, shape, flash & 2U);
-        paint_fill(192, 155, 40, 15, SIREN_BG);
-        if (free_lfo) {
-            paint_fill(192, 155, 40, 15, AMBER_DIM);
-            glow_text(200, 159, "FREE", 1, AMBER_HI, 0);
-        }
+        siren_box(4, 104, wave_v, wave, flash & 1U);
+        siren_box(112, 124, 4U + shape_v, shape, flash & 2U);
     }
 
     /* One quiet line: only what is active right now. */
     if (notice && (int32_t)(frame_time - notice_until) >= 0) notice = NULL;
-    unsigned flags = dub_siren_latched() | (siren_spiral_on << 1) | ((unsigned)(siren_octave + 3) << 2);
+    unsigned flags = dub_siren_latched() | (siren_spiral_on << 1) | (free_lfo << 2) |
+                     ((unsigned)(siren_octave + 3) << 3);
     uint32_t status = notice ? signature(flags, notice, (unsigned)strlen(notice)) : flags;
     if (cache->hint_cache != status) {
         cache->hint_cache = status;
-        paint_fill(6, 173, 230, 13, SIREN_BG);
-        if (notice) glow_text(8, 176, notice, 1, AMBER_HI, 1);
+        paint_fill(2, 162, 236, 20, SIREN_BG);
+        if (notice) glow_text(6, 167, notice, 2, AMBER_HI, 1);
         else {
-            unsigned x = 8;
-            if (dub_siren_latched()) { glow_text(x, 176, "LATCH", 1, AMBER_HI, 1); x += 42; }
-            if (siren_spiral_on) { glow_text(x, 176, "SPIRAL", 1, AMBER_HI, 1); x += 48; }
+            unsigned x = 6;
+            if (free_lfo) { glow_text(x, 167, "FREE", 2, AMBER_HI, 1); x += silk_width("FREE", 2) + 12U; }
+            if (dub_siren_latched()) { glow_text(x, 167, "LATCH", 2, AMBER_HI, 1); x += silk_width("LATCH", 2) + 12U; }
+            if (siren_spiral_on) { glow_text(x, 167, "SPIRAL", 2, AMBER_HI, 1); x += silk_width("SPIRAL", 2) + 12U; }
             if (siren_octave) {
                 char oct[6] = {'O', 'C', 'T', siren_octave < 0 ? '-' : '+',
                                (char)('0' + (siren_octave < 0 ? -siren_octave : siren_octave)), 0};
-                glow_text(x, 176, oct, 1, AMBER_HI, 1);
+                if (x + silk_width(oct, 2) <= 236U) glow_text(x, 167, oct, 2, AMBER_HI, 1);
             }
         }
     }
@@ -361,7 +364,8 @@ static void siren_draw(void)
     for (unsigned i = 0; i < 4; ++i) {
         char value[12];
         dub_siren_param_text(siren_encoder_param[2 + i], value);
-        siren_knob(i, dub_siren_param_info(siren_encoder_param[2 + i])->name, value);
+        static const char *const labels[4] = {"RATE", "DEPTH", "ECHO", "FDBK"};
+        siren_knob(i, labels[i], value);
     }
 }
 
@@ -413,6 +417,6 @@ static void siren_intro_draw(void)
         cache->middle_cache = stage;
         paint_fill(0, 140, 240, 34, SIREN_BG);
         static const uint16_t fade[4] = {SIREN_BG, AMBER_DIM, AMBER_MID, AMBER_HI};
-        if (stage) glow_text(23, 147, "BOMBACLAART", 3, fade[stage], stage == 3);
+        if (stage) glow_text((240U - silk_width("BOMBACLAART", 4)) / 2U, 150, "BOMBACLAART", 4, fade[stage], stage == 3);
     }
 }

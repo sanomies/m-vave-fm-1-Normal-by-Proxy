@@ -6,7 +6,8 @@
  *          -> feedback -> tape saturation -> write                (wet)
  *   dry + wet -> two-spring tank (12 dispersive allpasses per spring in a
  *          damped feedback loop: the metallic "drip") -> added "a bit"
- *   dry + wet + spring -> master tape: drive -> wow/flutter -> 9.5 kHz LP
+ *   dry + wet + spring -> master tape: drive -> cassette wow/flutter (a
+ *          feedback-free delay modulated by smooth random drift) -> 9.5 kHz LP
  *
  * Stereo: the siren is centred. Each channel has its own tape stage and its
  * own echo output tap, each drifting by a slow random walk, and the two
@@ -52,17 +53,18 @@ static volatile uint32_t published_index;
 
 /* ---- ISR-owned state ----------------------------------------------------- */
 static struct {
-    uint32_t phase, lfo_phase, random, noise, wow_phase, wow2_phase, flutter_phase, segments;
+    uint32_t phase, lfo_phase, random, noise, segments;
+    int32_t wow_target, wow_a, wow_b, flutter_target, flutter_a, flutter_b;
     uint32_t echo_write, tape_write, trigger_seen, kill_seen;
     int32_t pitch_q20, env_q30, lfo_value, lp1, lp2;
-    int32_t echo_delay_q16, echo_hp, echo_tone, feedback_q15;
+    int32_t echo_delay_q16, echo_delay_mid, echo_hp, echo_tone, feedback_q15;
     int32_t spring_hp, spring_mix_q15;
     /* Per channel, 0 = left, 1 = right. */
     int32_t echo_jitter[2], echo_jitter_target[2], out_hp[2], out_tone[2];
     int32_t wet_last[2], spring_last[2], tape_jitter[2], tape_jitter_target[2];
 } dsp;
-/* Echo output taps wander +/-6 echo samples (0.27 ms) around the loop tap. */
-#define ECHO_JITTER_Q16 (6 << 16)
+/* Echo output taps wander +/-3 echo samples (0.14 ms) around the loop tap. */
+#define ECHO_JITTER_Q16 (3 << 16)
 struct tape_channel {
     int16_t sample[DUB_TAPE_SIZE];
     int32_t delay_q16, step, lp;
@@ -247,7 +249,7 @@ FM1_AUDIO_CODE void dub_siren_process(int32_t *output)
         if (!p->lfo_free) dsp.lfo_phase = 0; /* restart mode: same sweep every note */
     }
     if (!dsp.random) dsp.random = 0x1234567U;
-    if (!dsp.echo_delay_q16) dsp.echo_delay_q16 = p->echo_delay_q16;
+    if (!dsp.echo_delay_q16) dsp.echo_delay_q16 = dsp.echo_delay_mid = p->echo_delay_q16;
     if (!dsp.noise) dsp.noise = 0x2545f491U;
     for (unsigned c = 0; c < 2; ++c)
         if (!tape_ch[c].delay_q16) tape_ch[c].delay_q16 = DUB_TAPE_BASE << 16;
@@ -278,12 +280,16 @@ FM1_AUDIO_CODE void dub_siren_process(int32_t *output)
         uint32_t inc, rcp;
         pitch_increment(pitch_q8, &inc, &rcp);
 
-        /* Tape motion: irregular wow (0.55 + 1.37 Hz) and 6.8 Hz flutter. */
-        dsp.wow_phase += 428520U;
-        dsp.wow2_phase += 1067405U;
-        dsp.flutter_phase += 5298074U;
-        int32_t wow = sine_q15(dsp.wow_phase) + (sine_q15(dsp.wow2_phase) >> 1);
-        int32_t flutter = sine_q15(dsp.flutter_phase);
+        /* Cassette motion: smooth random, never a regular cycle. Wow takes a
+         * random target every ~46 ms through two ~93 ms one-poles (drift
+         * mostly 0.3-2 Hz); flutter is the same, ~8x faster and smaller. */
+        if (!(dsp.segments & 255U)) dsp.wow_target = noise_bipolar(32767);
+        dsp.wow_a += (dsp.wow_target - dsp.wow_a) >> 9;
+        dsp.wow_b += (dsp.wow_a - dsp.wow_b) >> 9;
+        if (!(dsp.segments & 31U)) dsp.flutter_target = noise_bipolar(32767);
+        dsp.flutter_a += (dsp.flutter_target - dsp.flutter_a) >> 6;
+        dsp.flutter_b += (dsp.flutter_a - dsp.flutter_b) >> 6;
+        int32_t wow = dsp.wow_b, flutter = dsp.flutter_b;
         int32_t echo_target = p->echo_delay_q16 + (int32_t)(((int64_t)p->echo_wow_q16 * wow) >> 15);
         int32_t tape_target = (DUB_TAPE_BASE << 16) +
             (int32_t)(((int64_t)p->tape_wow_q16 * wow) >> 15) +
@@ -320,8 +326,11 @@ FM1_AUDIO_CODE void dub_siren_process(int32_t *output)
             }
             int32_t input = (dry[0] + dry[1]) >> 2;
 
-            /* Tape echo with tape-speed glide when TIME moves. */
-            dsp.echo_delay_q16 = slew(dsp.echo_delay_q16, echo_target, 3043, 24);
+            /* Tape-speed glide when TIME moves: two ~120 ms stages in series,
+             * so the speed (= pitch bend) ramps in and out with no kick per
+             * knob detent, like a motor spinning up. */
+            dsp.echo_delay_mid = slew(dsp.echo_delay_mid, echo_target, 6340, 24);
+            dsp.echo_delay_q16 = slew(dsp.echo_delay_q16, dsp.echo_delay_mid, 6340, 24);
             if (dsp.echo_delay_q16 < (2 << 16)) dsp.echo_delay_q16 = 2 << 16;
             if (dsp.echo_delay_q16 > (int32_t)((DUB_ECHO_SIZE - 2U) << 16))
                 dsp.echo_delay_q16 = (int32_t)((DUB_ECHO_SIZE - 2U) << 16);
@@ -466,6 +475,10 @@ void dub_siren_kill(void)
 unsigned dub_siren_gate(void) { return gate_on; }
 unsigned dub_siren_pitch_q8(void) { return telemetry_pitch; }
 unsigned dub_siren_peak(void) { return telemetry_peak; }
+#ifdef FM1_HOST_TEST
+/* Test-only: current echo delay (Q16 echo samples) to verify glide smoothness. */
+int32_t dub_siren_test_echo_delay(void) { return dsp.echo_delay_q16; }
+#endif
 const int16_t *dub_siren_scope(void) { return scope_fill >= DUB_SCOPE_SAMPLES ? scope_buffer : NULL; }
 void dub_siren_scope_arm(void) { scope_fill = 0; }
 
@@ -486,9 +499,10 @@ void dub_siren_commit(void)
      * for siren pitches): endless, saturating tails. SPIRAL pushes to 1.35
      * so the echo runs away hard. */
     a->feedback_q15 = (int32_t)(spiral_on ? 44237U : patch[DUB_FEEDBACK] * 36045U / 100U);
-    /* WARBLE 100%: about +/-1.5% wow and 0.3% flutter on the whole output. */
-    a->tape_wow_q16 = (int32_t)((warble * 160U << 16) / 100U);
-    a->tape_flutter_q16 = (int32_t)((warble * 3U << 16) / 100U);
+    /* WARBLE: depth of the cassette drift (delay swing in samples at full
+     * random excursion; 100% = 300 samples wow, 6 samples flutter). */
+    a->tape_wow_q16 = (int32_t)((warble * 300U << 16) / 100U);
+    a->tape_flutter_q16 = (int32_t)((warble * 6U << 16) / 100U);
     /* Stereo randomness: +/-2 samples of drift per tape side, up to 8 with WARBLE. */
     a->tape_jitter_q16 = (int32_t)(((200U + warble * 6U) << 16) / 100U);
     a->wave = patch[DUB_WAVE];
