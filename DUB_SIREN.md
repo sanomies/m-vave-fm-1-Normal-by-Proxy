@@ -22,6 +22,16 @@ It has a tape echo that keeps repeating and a tape warble on the master output.
 | **PRESETS** | Warble: master tape wow and flutter |
 | **MASTER** | Volume |
 
+## Screen
+
+- **Top:** PITCH, DECAY and WARBLE, the three values that have no label under the screen.
+- **Middle:** a live oscilloscope of what you hear. It locks onto the waveform so it stands
+  still, and zooms in automatically so the echo tail stays visible as it fades. The trace
+  dims once the siren is released and only the echo is ringing.
+- **Status line:** waveform / LFO shape, then LATCH, DIVE, SPIRAL and OCT, shown only while
+  they're active.
+- **Bottom:** RATE, DEPTH, ECHO and FEEDBACK, above K1–K4.
+
 Power-on sound is a classic square-wave whoop with a 380 ms echo at 80% feedback and a
 little tape warble. Settings are not saved; power-on always starts from that sound.
 

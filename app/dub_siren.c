@@ -54,6 +54,9 @@ static struct {
 static union { int16_t sample[DUB_ECHO_SIZE]; uint32_t word[DUB_ECHO_SIZE / 2U]; } echo_store;
 static union { int16_t sample[DUB_TAPE_SIZE]; uint32_t word[DUB_TAPE_SIZE / 2U]; } tape_store;
 static volatile uint32_t telemetry_pitch, telemetry_peak;
+/* Starts armed (0): the first capture fills right after boot. */
+static int16_t scope_buffer[DUB_SCOPE_SAMPLES];
+static volatile uint32_t scope_fill;
 
 /* ---- DSP helpers (inlined into dub_siren_process) ------------------------ */
 DUB_INLINE int32_t slew(int32_t value, int32_t target, int32_t coef, unsigned shift)
@@ -154,6 +157,8 @@ DUB_INLINE int32_t tape(int32_t bus)
     dsp.tape_delay_q16 += dsp.tape_step;
     int32_t r = ring_read(tape_store.sample, DUB_TAPE_MASK, dsp.tape_write, dsp.tape_delay_q16);
     dsp.tape_lp = onepole(dsp.tape_lp, r, DUB_TAPE_LP_Q15);
+    uint32_t fill = scope_fill;
+    if (fill < DUB_SCOPE_SAMPLES) { scope_buffer[fill] = (int16_t)dsp.tape_lp; scope_fill = fill + 1U; }
     return (dsp.tape_lp * 3) << 6; /* 3/4 full scale ceiling */
 }
 
@@ -348,6 +353,8 @@ void dub_siren_kill(void)
 unsigned dub_siren_gate(void) { return gate_on; }
 unsigned dub_siren_pitch_q8(void) { return telemetry_pitch; }
 unsigned dub_siren_peak(void) { return telemetry_peak; }
+const int16_t *dub_siren_scope(void) { return scope_fill >= DUB_SCOPE_SAMPLES ? scope_buffer : NULL; }
+void dub_siren_scope_arm(void) { scope_fill = 0; }
 
 void dub_siren_commit(void)
 {

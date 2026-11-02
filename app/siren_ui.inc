@@ -20,6 +20,11 @@ static unsigned siren_trigger_on, siren_spiral_on;
 static int siren_octave;
 static uint8_t siren_key_note[27];
 
+/* ---- Screen: three values, a big waveform, one status line, knobs ---- */
+enum { SCOPE_X = 8, SCOPE_Y = 32, SCOPE_W = 224, SCOPE_H = 128, SCOPE_MID = SCOPE_Y + SCOPE_H / 2 };
+static uint8_t siren_scope_y[SCOPE_W];
+static uint32_t siren_scope_gain = 4000;
+
 static void siren_start(void)
 {
     dub_siren_init();
@@ -27,6 +32,7 @@ static void siren_start(void)
     siren_trigger_on = siren_spiral_on = 0;
     siren_octave = 0;
     memset(siren_key_note, 0xff, sizeof siren_key_note);
+    memset(siren_scope_y, SCOPE_MID, sizeof siren_scope_y); /* flat line until the first capture */
 }
 static void siren_controls(const struct fm1_controls *c, uint32_t now)
 {
@@ -93,77 +99,102 @@ static void siren_leds(void)
         if (changed & (1U << key)) fm1_led_set(key, (bits >> key) & 1U);
     button_led_cache = (uint16_t)bits;
 }
-static void siren_chip(unsigned x, const char *label, unsigned on, uint16_t color)
+/* ---- Screen: three values, a big waveform, one status line, knobs ---- */
+
+/* Control side, once per frame: triggered, auto-scaled trace (2x decimated,
+ * about 10 ms across the screen). The capture is then re-armed. */
+static void siren_scope_update(void)
 {
-    paint_fill(x, 168, 54, 13, on ? color : BACK);
-    frame(x, 168, 54, 13, on ? color : PANEL);
-    text(x + (54U - 6U * (unsigned)strlen(label)) / 2U, 171, label, 1, on ? BACK : DIM, on ? color : BACK);
+    const int16_t *pcm = dub_siren_scope();
+    if (!pcm) return;
+    enum { SPAN = SCOPE_W * 2 };
+    unsigned start = 0, peak = 0;
+    for (unsigned i = 1; i + SPAN < DUB_SCOPE_SAMPLES; ++i)
+        if (pcm[i - 1] < 0 && pcm[i] >= 0) { start = i; break; }
+    for (unsigned i = 0; i < SPAN; ++i) {
+        unsigned a = (unsigned)(pcm[start + i] < 0 ? -pcm[start + i] : pcm[start + i]);
+        if (a > peak) peak = a;
+    }
+    /* Fast attack, slow release: tails grow on screen without pumping. */
+    siren_scope_gain = peak > siren_scope_gain ? peak : siren_scope_gain - (siren_scope_gain >> 4);
+    if (siren_scope_gain < 1500U) siren_scope_gain = 1500U;
+    int half = SCOPE_H / 2 - 4;
+    for (unsigned x = 0; x < SCOPE_W; ++x) {
+        int v = pcm[start + 2 * x] * half / (int)siren_scope_gain;
+        siren_scope_y[x] = (uint8_t)clamp(SCOPE_MID - v, SCOPE_Y + 1, SCOPE_Y + SCOPE_H - 2);
+    }
+    dub_siren_scope_arm();
+}
+static void siren_scope_draw(void)
+{
+    paint_fill(SCOPE_X, SCOPE_Y, SCOPE_W, SCOPE_H, BACK);
+    paint_fill(SCOPE_X, SCOPE_MID, SCOPE_W, 1, PANEL);
+    uint16_t trace = dub_siren_gate() ? ACCENT : 0x0451; /* dimmer while only echo rings */
+    for (unsigned x = 0; x < SCOPE_W; ++x) {
+        unsigned y = (unsigned)clamp(siren_scope_y[x], SCOPE_Y, SCOPE_Y + SCOPE_H - 1);
+        unsigned p = x ? (unsigned)clamp(siren_scope_y[x - 1], SCOPE_Y, SCOPE_Y + SCOPE_H - 1) : y;
+        unsigned top = y < p ? y : p, bottom = y < p ? p : y;
+        paint_fill(SCOPE_X + x, top, 1, bottom - top + 1, trace);
+    }
+}
+static void siren_value(unsigned col, unsigned param)
+{
+    char value[12];
+    dub_siren_param_text(param, value);
+    uint32_t sig = signature(param, value, (unsigned)strlen(value));
+    if (cache->row_cache[col] == sig) return;
+    cache->row_cache[col] = sig;
+    unsigned x = 8 + col * 80U;
+    paint_fill(x, 2, 78, 26, BACK);
+    text(x, 3, dub_siren_param_info(param)->name, 1, DIM, BACK);
+    text(x, 13, value, strlen(value) <= 6 ? 2 : 1, TEXT, BACK);
 }
 static void siren_draw(void)
 {
-    char line[16];
-    if (!paint_rendering) siren_leds();
-    if (cache->title_cache != 0x5157E4U) {
-        cache->title_cache = 0x5157E4U;
-        text(8, 7, "DUB SIREN", 2, ACCENT, BACK);
-    }
-    unsigned gate = dub_siren_gate(), note = (dub_siren_pitch_q8() + 128U) >> 8;
-    unsigned head = gate ? note + 1U : 0;
-    if (cache->header_cache != head) {
-        cache->header_cache = head;
-        paint_fill(150, 4, 86, 22, BACK);
-        if (gate) { note_name(note, line); text(232 - 12U * (unsigned)strlen(line), 7, line, 2, GREEN, BACK); }
+    if (!paint_rendering) { siren_leds(); siren_scope_update(); }
+
+    siren_value(0, DUB_PITCH);
+    siren_value(1, DUB_DECAY);
+    siren_value(2, DUB_WARBLE);
+
+    uint32_t gate = dub_siren_gate();
+    uint32_t scope = signature(gate, siren_scope_y, SCOPE_W);
+    if (cache->middle_cache != scope) {
+        cache->middle_cache = scope;
+        siren_scope_draw();
     }
 
-    for (unsigned i = 0; i < 6; ++i) {
-        unsigned param = siren_row_param[i];
-        const char *label = dub_siren_param_info(param)->name;
-        char value[12];
-        dub_siren_param_text(param, value);
-        uint32_t row = signature(signature(param, label, (unsigned)strlen(label)), value, (unsigned)strlen(value));
-        if (cache->row_cache[i] != row) {
-            cache->row_cache[i] = row;
-            unsigned y = 36 + i * 21U, scale = strlen(value) <= 8 ? 2U : 1U;
-            paint_fill(0, y, 240, 20, BACK);
-            paint_fill(8, y + 2, 3, 16, i < 3 ? AMBER : ACCENT);
-            text(16, y + 2, label, 1, TEXT, BACK);
-            text(16, y + 11, siren_row_control[i], 1, DIM, BACK);
-            text(232 - 6U * scale * (unsigned)strlen(value), scale == 2 ? y + 3 : y + 7, value, scale, ACCENT, BACK);
+    /* Status: wave / LFO shape, then only what is active right now. */
+    char wave[12], shape[12], line[40];
+    dub_siren_param_text(DUB_WAVE, wave);
+    dub_siren_param_text(DUB_SHAPE, shape);
+    if (notice && (int32_t)(frame_time - notice_until) >= 0) notice = NULL;
+    unsigned flags = dub_siren_latched() | (dub_siren_param(DUB_DIVE) << 1) | (siren_spiral_on << 2) |
+                     ((unsigned)(siren_octave + 3) << 3);
+    uint32_t status = signature(signature(flags, wave, (unsigned)strlen(wave)), shape, (unsigned)strlen(shape));
+    if (notice) status = signature(status, notice, (unsigned)strlen(notice));
+    if (cache->hint_cache != status) {
+        cache->hint_cache = status;
+        paint_fill(0, 166, 240, 22, BACK);
+        strcpy(line, wave); strcat(line, " / "); strcat(line, shape);
+        text(8, 170, line, 1, TEXT, BACK);
+        unsigned x = 232;
+        if (notice) { x -= 6U * (unsigned)strlen(notice); text(x, 170, notice, 1, 0xf800, BACK); }
+        else {
+            if (siren_spiral_on) { x -= 36; text(x, 170, "SPIRAL", 1, 0xf800, BACK); x -= 6; }
+            if (dub_siren_latched()) { x -= 30; text(x, 170, "LATCH", 1, AMBER, BACK); x -= 6; }
+            if (dub_siren_param(DUB_DIVE)) { x -= 24; text(x, 170, "DIVE", 1, AMBER, BACK); x -= 6; }
+            if (siren_octave) {
+                char oct[6] = {'O', 'C', 'T', siren_octave < 0 ? '-' : '+',
+                               (char)('0' + (siren_octave < 0 ? -siren_octave : siren_octave)), 0};
+                x -= 30; text(x, 170, oct, 1, AMBER, BACK);
+            }
         }
     }
+
     for (unsigned i = 0; i < 4; ++i) {
         char value[12];
         dub_siren_param_text(siren_encoder_param[2 + i], value);
         knob(i, dub_siren_param_info(siren_encoder_param[2 + i])->name, value, colors[i]);
-    }
-
-    unsigned latched = dub_siren_latched();
-    unsigned chips = gate | (latched << 1) | (siren_spiral_on << 2) | (siren_trigger_on << 3);
-    if (cache->tile_cache[0] != chips) {
-        cache->tile_cache[0] = chips;
-        siren_chip(8, "SIREN", gate, GREEN);
-        siren_chip(65, "LATCH", latched, AMBER);
-        siren_chip(122, "SPIRAL", siren_spiral_on, 0xf800);
-        siren_chip(179, "TRIG", siren_trigger_on, ACCENT);
-    }
-    unsigned peak = dub_siren_peak(), width = peak >= 24576U ? 152U : peak * 152U / 24576U;
-    unsigned meter = width | ((unsigned)(siren_octave + 3) << 8);
-    if (cache->meter_cache[0] != meter) {
-        cache->meter_cache[0] = meter;
-        paint_fill(8, 184, 228, 8, BACK);
-        memcpy(line, "OCT", 3); line[3] = siren_octave < 0 ? '-' : '+';
-        line[4] = (char)('0' + (siren_octave < 0 ? -siren_octave : siren_octave)); line[5] = 0;
-        text(8, 184, line, 1, siren_octave ? AMBER : DIM, BACK);
-        paint_fill(80, 185, 152, 6, PANEL);
-        if (width) paint_fill(80, 185, width, 6, width > 132 ? AMBER : GREEN);
-    }
-
-    if (notice && (int32_t)(frame_time - notice_until) >= 0) notice = NULL;
-    const char *hint = notice ? notice : "PLAY SIREN ARP LATCH REC SPIRAL";
-    uint32_t hint_sig = signature(1, hint, (unsigned)strlen(hint));
-    if (hint_sig != cache->hint_cache) {
-        cache->hint_cache = hint_sig;
-        paint_fill(6, 231, 228, 7, BACK);
-        text(6, 231, hint, 1, DIM, BACK);
     }
 }

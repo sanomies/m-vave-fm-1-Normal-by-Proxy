@@ -46,6 +46,13 @@ void dub_siren_commit(void);                       /* Once per control poll. */
 unsigned dub_siren_pitch_q8(void);
 unsigned dub_siren_peak(void);
 
+/* Oscilloscope: the ISR fills DUB_SCOPE_SAMPLES of the final mono output
+ * (Q15, 44.1 kHz) once armed. scope() returns the buffer when a capture is
+ * complete, else NULL; arm() starts the next capture. Control task only. */
+enum { DUB_SCOPE_SAMPLES = 1024 };
+const int16_t *dub_siren_scope(void);
+void dub_siren_scope_arm(void);
+
 /* Audio ISR only: writes FM1_BLOCK_FRAMES interleaved stereo Q23 frames. */
 FM1_AUDIO_CODE void dub_siren_process(int32_t *output);
 #endif
