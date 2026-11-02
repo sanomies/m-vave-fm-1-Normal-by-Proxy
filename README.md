@@ -1,3 +1,14 @@
+# FM1 Dub Siren
+
+Custom firmware that turns the M-VAVE FM1 into a dedicated dub siren with tape echo and tape warble.
+**See [DUB_SIREN.md](DUB_SIREN.md)** for controls and sound. To get the firmware, open
+**Actions → Build firmware → latest run → Artifacts → fm1-dub-siren-firmware**, then flash
+`FM1_OFFICIAL_OPEN.fwsc` with the [workbench](https://open.m-vave.com/fm1-workbench).
+
+Based on M-VAVE FM1 Open V14; the upstream README follows.
+
+---
+
 # FM1 Open V14
 
 English · [简体中文](README.zh-CN.md)

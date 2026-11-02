@@ -123,7 +123,7 @@ static void text(unsigned x, unsigned y, const char *s, unsigned scale, uint16_t
 }
 /* Eight tracks stay visible on HOME. SEQ maps the sixteen white keys to one
  * quarter of the 64-step pattern. All drawing and edits run on app_control. */
-enum { OVERVIEW, STEPS, FM_EDIT, FM_ENV, FM_LFO, TONE_EDIT, MIX, BLE, PROJECT, NAME, EFFECTS, SOURCE, ACTIONS, STEP_EDIT, RHYTHM, FM_QUICK, PRESET_BROWSER, ARP_EDIT, STARTUP };
+enum { OVERVIEW, STEPS, FM_EDIT, FM_ENV, FM_LFO, TONE_EDIT, MIX, BLE, PROJECT, NAME, EFFECTS, SOURCE, ACTIONS, STEP_EDIT, RHYTHM, FM_QUICK, PRESET_BROWSER, ARP_EDIT, STARTUP, SIREN };
 enum { OCT_DOWN, OCT_UP, FX, SCL, ENV, LFO, EDIT, GLO, HOME, SAVE, ARP, SEQ, PLAY, REC };
 #define BUTTON(b) (1U << (b))
 static const uint16_t colors[8] = {0x3c9f, 0x07bf, 0x4eae, 0x06d4, 0xac9f, 0xed18, 0xff06, 0xfba5};
@@ -1352,6 +1352,7 @@ static __attribute__((noinline, cold, minsize)) void boot_draw(void)
         paint_fill(58 + 16 * i, 166 - height[i] / 2, 12, height[i],
                    i < boot_phase ? colors[i] : PANEL);
 }
+static void siren_draw(void);
 static void draw_page_body(const struct fm1_ble_status *ble)
 {
     unsigned visible = boot_active ? STARTUP : glo_down && glo_used ? MIX : page;
@@ -1369,6 +1370,7 @@ static void draw_page_body(const struct fm1_ble_status *ble)
             text(8, 8, visible == PROJECT ? "SAVE PROJECT" : "PRESETS", 2, ACCENT, BACK);
     }
     if (visible == STARTUP) { boot_draw(); return; }
+    if (visible == SIREN) { siren_draw(); return; }
     const struct groove_view *views = frame_views, *v = &views[track];
     if (!paint_rendering) leds(v, visible);
     if (visible == PRESET_BROWSER) {
@@ -1751,6 +1753,9 @@ static void toggle_step(unsigned step)
     step_follow = 0;
     if (page != TONE_EDIT && groove_pad_count(track)) drum_parts[track] = (uint8_t)drum;
 }
+/* Dub siren firmware: the siren is the whole panel. The groovebox engine
+ * stays linked because the SDK requires it, but nothing reaches it. */
+#include "siren_ui.inc"
 void groove_screen_init(void)
 {
     track = cursor = drum = writing = page = fm_group = op = 0;
@@ -1804,6 +1809,7 @@ void groove_screen_init(void)
     fm1_controls_init();
     for (unsigned key = 0; key < 41; ++key) fm1_led_set(key, 0);
     fm1_screen_init();
+    siren_start();
     boot_started = fm1_millis();
     boot_active = 1;
     struct fm1_ble_status ble = {0};
@@ -2658,8 +2664,8 @@ void groove_screen_control(void)
         }
     }
     read_encoders(&controls, now, boundary);
-    if (!apply_controls(&controls, now, &ble))
-        return;
+    page = SIREN;
+    siren_controls(&controls, now);
     /* Input changes do not wait for the animation timer. LCD work is bounded
      * separately and continues on later polls, even between animation frames. */
     if (now - frame_ms >= 33U || page != old_page || input_changed || saved_cache.shown_page == ~0U) {
@@ -2748,7 +2754,7 @@ unsigned groove_screen_web_mask(void)
     if (glo_down && glo_used) return 0;
     if (page == OVERVIEW || page == STEPS || page == MIX || page == FM_EDIT ||
         page == FM_ENV || page == FM_LFO || page == TONE_EDIT || page == EFFECTS ||
-        page == STEP_EDIT || page == RHYTHM || page == FM_QUICK || page == ARP_EDIT) {
+        page == STEP_EDIT || page == RHYTHM || page == FM_QUICK || page == ARP_EDIT || page == SIREN) {
         for (unsigned i = 0; i < 4; ++i)
             if (web_knobs[i][0][0] && strcmp(web_knobs[i][0], "-") &&
                 web_knobs[i][1][0] && strcmp(web_knobs[i][1], "--")) mask |= 1U << i;

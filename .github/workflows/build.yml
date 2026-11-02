@@ -1,0 +1,105 @@
+# Builds the FM1 Dub Siren firmware in the cloud, so no Windows PC is needed.
+# Download the result from the run page: Artifacts -> fm1-dub-siren-firmware.
+name: Build firmware
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Host tests (DSP + panel)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run host tests
+        env:
+          CC: clang
+        run: tests/run_host_tests.sh build/host-test
+      - name: Upload test renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: siren-test-renders
+          path: build/host-test/*.wav
+          if-no-files-found: ignore
+
+  firmware:
+    name: Firmware (JieLi PI32 toolchain)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      JL_INSTALLER_URL: https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe
+      JL_INSTALLER_SHA256: 399bd518a28e47a7a0394506cebd5bf658748a58cd6b7c02512e24b4b88c5a5e
+      # Expected pi32/bin/clang.exe for this SDK revision (upstream README).
+      JL_CLANG_SHA256: d4bc97cf421c1ccc373dd8924ce88720ff7457b3f1478d15df4aeda6ae923bce
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache JieLi toolchain
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: C:\JL
+          key: jieli-2.5.3-${{ env.JL_INSTALLER_SHA256 }}-v1
+
+      - name: Install JieLi toolchain 2.5.3
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $env:RUNNER_TEMP 'jieli-2.5.3.exe'
+          curl.exe --fail --location --retry 3 --output $installer $env:JL_INSTALLER_URL
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:JL_INSTALLER_SHA256) { throw "Installer SHA-256 mismatch: $hash" }
+          # Preferred: unpack the Inno Setup payload without running the installer.
+          $unpacked = $false
+          try {
+            choco install innoextract -y --no-progress | Out-Host
+            $innoextract = (Get-Command innoextract.exe -ErrorAction Stop).Source
+            & $innoextract --silent --output-dir C:\JL\extract $installer
+            if ($LASTEXITCODE -eq 0) { $unpacked = $true }
+          } catch { Write-Host "innoextract unavailable: $_" }
+          if (-not $unpacked) {
+            Write-Host 'Falling back to a silent install.'
+            $p = Start-Process $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/DIR=C:\JL\install' -Wait -PassThru
+            Write-Host "Installer exit code $($p.ExitCode)"
+          }
+
+      - name: Locate pi32 toolchain
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $match = Get-ChildItem C:\JL -Recurse -Filter clang.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.Directory.Name -eq 'bin' -and $_.Directory.Parent.Name -eq 'pi32' -and
+              (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -eq $env:JL_CLANG_SHA256 } |
+            Select-Object -First 1
+          if (-not $match) {
+            Write-Host 'Toolchain layout:'
+            Get-ChildItem C:\JL -Recurse -Depth 4 -ErrorAction SilentlyContinue | Select-Object -First 200 FullName | Out-Host
+            throw 'pi32\bin\clang.exe with the expected SHA-256 was not found.'
+          }
+          $pi32 = $match.Directory.Parent.FullName
+          Write-Host "PI32 toolchain: $pi32"
+          "FM1_PI32_TOOLCHAIN=$pi32" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build firmware
+        shell: powershell
+        run: .\sdk\Build.ps1 -FirmwareOnly -Toolchain $env:FM1_PI32_TOOLCHAIN
+
+      - name: Upload firmware
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fm1-dub-siren-firmware
+          path: |
+            build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc
+            build/dx7/firmware-report.json
+            build/dx7/package-report.json
+            build/dx7/build-identity.json
+            build/dx7/sdk.map
+          if-no-files-found: warn
