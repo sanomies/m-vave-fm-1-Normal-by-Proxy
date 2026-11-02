@@ -1756,13 +1756,20 @@ static void toggle_step(unsigned step)
 /* Dub siren firmware: the siren is the whole panel. The groovebox engine
  * stays linked because the SDK requires it, but nothing reaches it. */
 #include "siren_ui.inc"
-/* M-VAVE's post-link check (sdk/Build.ps1) requires the stock panel's
- * Bluetooth/MIDI runtime (fm1_ble_scan, ...) to stay linked. Nothing sets
- * this flag: it only keeps the original handler reachable, so the link graph
- * matches upstream. The siren is the only live panel. */
-static volatile uint8_t stock_panel;
+/* M-VAVE's post-link check (sdk/Build.ps1) requires these SDK entry points
+ * to stay linked. Only the stock panel (now unreachable and stripped) called
+ * them; a typed table referenced from init keeps exactly these alive. */
+static const struct {
+    int (*scan)(void), (*connect)(unsigned), (*disconnect)(void), (*forget)(void);
+    void (*status)(struct fm1_ble_status *);
+    int (*device)(unsigned, struct fm1_ble_device *);
+    void (*radio)(struct fm1_bluetooth_status *);
+} sdk_retain = {fm1_ble_scan, fm1_ble_connect, fm1_ble_disconnect, fm1_ble_forget_bonds,
+                fm1_ble_get_status, fm1_ble_get_device, fm1_bluetooth_get_status};
+static const volatile void *sdk_retain_sink;
 void groove_screen_init(void)
 {
+    sdk_retain_sink = &sdk_retain;
     track = cursor = drum = writing = page = fm_group = op = 0;
     music_page = subpage_return = project_return = rec_before_press = OVERVIEW;
     rec_down = rec_used = 0;
@@ -2669,13 +2676,8 @@ void groove_screen_control(void)
         }
     }
     read_encoders(&controls, now, boundary);
-    if (stock_panel) {
-        if (!apply_controls(&controls, now, &ble))
-            return;
-    } else {
-        page = SIREN;
-        siren_controls(&controls, now);
-    }
+    page = SIREN;
+    siren_controls(&controls, now);
     /* Input changes do not wait for the animation timer. LCD work is bounded
      * separately and continues on later polls, even between animation frames. */
     if (now - frame_ms >= 33U || page != old_page || input_changed || saved_cache.shown_page == ~0U) {
