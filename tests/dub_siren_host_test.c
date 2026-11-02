@@ -102,6 +102,31 @@ int main(int argc, char **argv)
         free(t.pcm);
     }
 
+    /* 2b. Release keeps the pitch: hold C4 (PITCH is C5), release, and the
+     *     decay tail must stay at C4, never jump to PITCH. LFO keeps running. */
+    {
+        struct take t = {0};
+        reset();
+        set(DUB_WAVE, 3); set(DUB_DEPTH, 0); set(DUB_WARBLE, 0); set(DUB_SPRING, 0);
+        set(DUB_FEEDBACK, 0); set(DUB_ECHO, 74); set(DUB_DECAY, 110);
+        dub_siren_key(60, 1); run(&t, 0.3); dub_siren_key(60, 0); run(&t, 0.4);
+        double held = hz(&t, 0.05, 0.28), tail = hz(&t, 0.32, 0.68);
+        printf("release: held %.2f Hz, decay tail %.2f Hz (C4 = 261.63)\n", held, tail);
+        CHECK(fabs(tail - 261.63) < 0.5, "pitch changed on release (%.2f Hz)", tail);
+        free(t.pcm);
+
+        struct take u = {0};
+        reset();
+        set(DUB_WARBLE, 0); set(DUB_SPRING, 0); set(DUB_FEEDBACK, 0); set(DUB_ECHO, 74);
+        set(DUB_DECAY, 110); set(DUB_DEPTH, 12); set(DUB_SHAPE, 1); set(DUB_RATE, 100);
+        dub_siren_key(60, 1); run(&u, 0.3); dub_siren_key(60, 0); run(&u, 0.4);
+        double lo = 1e9, hi = 0;
+        for (double s0 = 0.32; s0 < 0.66; s0 += 0.04) { double x = hz(&u, s0, s0 + 0.04); if (x < lo) lo = x; if (x > hi) hi = x; }
+        printf("release with LFO: tail sweeps %.0f..%.0f Hz\n", lo, hi);
+        CHECK(hi > lo * 1.3 && lo > 250 && hi < 560, "LFO not modulating the tail around C4 (%.0f..%.0f)", lo, hi);
+        free(u.pcm);
+    }
+
     /* 3. Default sound: one 2 s blast, then let the echo ring. */
     clock_t cpu = clock(); size_t blocks = 0;
     {

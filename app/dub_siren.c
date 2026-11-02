@@ -391,27 +391,32 @@ static const struct dub_param_info info[DUB_PARAMS] = {
 static const uint8_t defaults[DUB_PARAMS] = {72, 80, 84, 12, 38, 80, 35, WAVE_SQUARE, LFO_DOWN, 40};
 static uint8_t patch[DUB_PARAMS];
 static uint8_t key_stack[32];
-static unsigned key_count, trigger_held, latched, latch_note, spiral_on, gate_on;
+static unsigned key_count, trigger_held, latched, latch_note, spiral_on, gate_on, last_note;
 static uint32_t trigger_counter, kill_counter;
 
+/* The note that is (or last was) sounding. After release the decay tail
+ * keeps that pitch, with the LFO still running; it never falls back. */
 static unsigned current_note(void)
 {
     return key_count ? key_stack[key_count - 1U] : trigger_held ? patch[DUB_PITCH]
-         : latch_note ? latch_note : patch[DUB_PITCH];
+         : latch_note ? latch_note : last_note ? last_note : patch[DUB_PITCH];
 }
 static void recompute_gate(void)
 {
     unsigned gate = key_count || trigger_held || (latched && latch_note);
     if (gate && !gate_on) ++trigger_counter;
     gate_on = gate;
-    if (gate && latched) latch_note = current_note();
+    if (gate) {
+        last_note = current_note();
+        if (latched) latch_note = last_note;
+    }
 }
 void dub_siren_init(void)
 {
     /* DSP state and buffers start zeroed (static storage). The ISR may
      * already be running, so they are not reset here. */
     memcpy(patch, defaults, sizeof patch);
-    key_count = trigger_held = latched = latch_note = spiral_on = gate_on = 0;
+    key_count = trigger_held = latched = latch_note = spiral_on = gate_on = last_note = 0;
     dub_siren_commit();
 }
 const struct dub_param_info *dub_siren_param_info(unsigned param)
