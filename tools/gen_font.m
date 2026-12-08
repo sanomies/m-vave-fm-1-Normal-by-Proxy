@@ -30,8 +30,8 @@ int main(int argc, char **argv)
         const char *lower = "abcdefghijklmnopqrstuvwxyz";
         char text[256];
         snprintf(text, sizeof text, " !#%%'()*+,-./0123456789:<=>?%sABCDEFGHIJKLMNOPQRSTUVWXYZ_", lower);
-        char title[64];
-        snprintf(title, sizeof title, " -.?0123456789%s", lower);
+        /* only what the titles, confirm questions and slot numbers use */
+        const char *title = " 0123456789?acdefhilmnopqrstuvxyz";
         Spec specs[] = {
             {"font_small", "GeneralSans-Semibold.woff2", 11, " -#.0123456789abcdefghijklmnopqrstuvwxyz"},
             {"font_text", "GeneralSans-Semibold.woff2", 14, text},

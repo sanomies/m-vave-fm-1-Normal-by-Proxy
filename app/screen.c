@@ -1617,59 +1617,14 @@ static void draw_page(const struct fm1_ble_status *ble)
 }
 static void draw(const struct fm1_ble_status *ble)
 {
-    unsigned visible = glo_down && glo_used ? MIX : page;
+    /* Only what the synth panel reads; the stock pages' frame data is gone
+     * with them (Flash limit). */
     frame_time = fm1_millis();
-    if (boot_active) {
-        boot_phase = (frame_time - boot_started) / 120U;
-        if (boot_phase > 8) boot_phase = 8;
-    }
     if (notice && (int32_t)(frame_time - notice_until) >= 0) notice = NULL;
-    for (unsigned t = 0; t < 8; ++t) {
-        unsigned n = groove_midi_activity(t);
-        if (n != midi_seen[t]) { midi_seen[t] = n; midi_until[t] = frame_time + 120U; }
-        midi_active[t] = (int32_t)(midi_until[t] - frame_time) > 0;
-    }
     frame_ble = *ble;
-    if (visible == BLE) {
-        fm1_bluetooth_get_status(&frame_radio);
-        frame_radio_flags = groove_settings_radio_flags();
-        frame_radio_role = groove_settings_role_value();
-        memset(frame_devices, 0, sizeof frame_devices);
-        for (unsigned i = 0; i < ble->count && i < FM1_BLE_MAX_DEVICES; ++i)
-            fm1_ble_get_device(i, &frame_devices[i]);
-    }
-    for (unsigned t = 0; t < GROOVE_TRACKS; ++t)
-        groove_get_view(t, cursor, &frame_views[t]);
-    if (visible == STEPS) {
-        unsigned first = step_first(&frame_views[track]);
-        for (unsigned i = 0; i < 16; ++i) {
-            struct groove_view cell = {0};
-            groove_get_view(track, first + i, &cell);
-            frame_step_notes[i] = cell.step.note;
-        }
-    }
-    if (visible == EFFECTS) {
-        groove_effects_get(frame_effects);
-        if (!effects_page) {
-            uint8_t sends[2]; groove_sends_get(track, sends);
-            frame_effects[0] = (uint8_t)((sends[0] * 100U + 7U) / 15U);
-            frame_effects[1] = (uint8_t)((sends[1] * 100U + 7U) / 15U);
-            frame_effects[2] = frame_views[track].volume;
-        }
-    }
-    memset(frame_patch, 0, sizeof frame_patch);
-    memset(&frame_controls, 0, sizeof frame_controls);
-    if (visible == TONE_EDIT || (visible == FM_ENV && groove_source_type(track) != GROOVE_DX7))
-        groove_tone_copy(track, tone_part(), frame_patch);
-    else if (visible == FM_LFO && groove_source_type(track) != GROOVE_DX7)
-        groove_lfo_copy(track, frame_patch);
-    else if ((visible >= FM_EDIT && visible <= FM_LFO) || visible == NAME || visible == FM_QUICK)
-        groove_fm_copy(track, frame_patch, &frame_controls);
-    /* Merge new damage with unfinished bands. Input can replace a pending
-     * frame; no stale queue of old encoder positions needs to be displayed. */
     paint_priority = 0;
     cache = &saved_cache;
-    draw_page(&frame_ble);
+    draw_page_body(&frame_ble);
 }
 static void paint_flush(void)
 {
