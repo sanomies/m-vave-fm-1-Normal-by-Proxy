@@ -139,6 +139,20 @@ jobs:
           path: build/tools
           key: wasi-sdk-27-windows
 
+      - name: Download WASI SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          d=build/tools; mkdir -p "$d"
+          if [ ! -f "$d/wasi-sdk-27.0-x86_64-windows/bin/clang.exe" ]; then
+            curl -sS --fail --location --retry 2 -o "$d/wasi.tar.gz" \
+              https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-27/wasi-sdk-27.0-x86_64-windows.tar.gz
+            echo "4a576c13125c91996d8cc3b70b7ea0612c2044598d2795c9be100d15f874adf6  $d/wasi.tar.gz" | sha256sum -c -
+            tar -xzf "$d/wasi.tar.gz" -C "$d"
+            rm "$d/wasi.tar.gz"
+          fi
+          ls "$d/wasi-sdk-27.0-x86_64-windows/bin/clang.exe"
+
       # The FM1 workbench page flashes only the firmware built into it, so
       # this makes a copy of the page with this firmware inside (and the stock
       # V15 recovery image). The SDK compiles the panel preview with WASI SDK.
