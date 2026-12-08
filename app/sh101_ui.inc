@@ -903,7 +903,7 @@ static void splash_rle_row(const uint16_t *rows, const uint8_t *rle, int h, int 
 {
     if (r < 0 || r >= h) { memset(out, 0, (size_t)w); return; }
     const uint8_t *p = rle + rows[r];
-    for (int x = 0; x < w;) { int n = p[0]; memset(out + x, p[1], (size_t)n); x += n; p += 2; }
+    for (int x = 0; x < w; ++p) { int n = (*p & 15) + 1; memset(out + x, *p >> 4, (size_t)n); x += n; }
 }
 static unsigned splash_mix(unsigned a, unsigned b, unsigned t) /* 565 blend, t 0..256 */
 {

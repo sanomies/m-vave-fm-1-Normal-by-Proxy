@@ -36,7 +36,8 @@ static void draw_into(NSBitmapImageRep *rep, void (^body)(void))
     body();
     [NSGraphicsContext restoreGraphicsState];
 }
-/* Per-row RLE of 8-bit values: (count, value) pairs, rows never shared. */
+/* Per-row RLE, one byte per run: high nibble = coverage in 16 steps,
+ * low nibble = run length - 1 (1..16). Rows never shared. */
 static void rle_rows(NSMutableString *out, const char *name, const uint8_t *v, int w, int h)
 {
     NSMutableString *data = [NSMutableString string], *rows = [NSMutableString string];
@@ -45,11 +46,11 @@ static void rle_rows(NSMutableString *out, const char *name, const uint8_t *v, i
         [rows appendFormat:@"%u,", at];
         int x = 0;
         while (x < w) {
-            uint8_t val = v[y * w + x];
+            int val = v[y * w + x];   /* already 0..15 */
             int n = 1;
-            while (x + n < w && n < 255 && v[y * w + x + n] == val) ++n;
-            [data appendFormat:@"%d,%d,", n, val];
-            at += 2; x += n;
+            while (x + n < w && n < 16 && v[y * w + x + n] == val) ++n;
+            [data appendFormat:@"%d,", (val << 4) | (n - 1)];
+            ++at; x += n;
         }
         if (y % 8 == 7) [data appendString:@"\n"];
     }

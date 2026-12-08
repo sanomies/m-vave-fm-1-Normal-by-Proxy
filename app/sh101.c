@@ -26,6 +26,8 @@
 #define SH_CTRL 16U            /* control-rate segment (worklet: <= 128) */
 #endif
 #define ISR_INLINE SH_INLINE
+/* Control-side code (UI thread): built for size, not speed (Flash limit). */
+#define SH_CTL __attribute__((minsize))
 /* Larger audio helpers: one copy each, in SRAM like sh101_process (inlining
  * them everywhere tripled the RAM code). */
 #ifdef FM1_HOST_TEST
@@ -233,7 +235,7 @@ ISR_INLINE float tpt_g(float log2_fc)
     float f = p - (float)i;
     return g_table[i] + (g_table[i + 1] - g_table[i]) * f;
 }
-static void build_tables(void)
+SH_CTL static void build_tables(void)
 {
     for (unsigned i = 0; i < TANH_N + 2; ++i)
         tanh_table[i] = sh_tanh((float)i / TANH_SCALE);
@@ -318,8 +320,8 @@ ISR_INLINE int16_t to_q(float x)
 }
 
 /* ---- Small helpers (control task) ------------------------------------------- */
-static float unit(unsigned param) { return (float)patch[param] * (1.0f / 127.0f); }
-static void bq_design(float *b, float hz, float q_db, float sr, unsigned high)
+SH_CTL static float unit(unsigned param) { return (float)patch[param] * (1.0f / 127.0f); }
+SH_CTL static void bq_design(float *b, float hz, float q_db, float sr, unsigned high)
 {
     float w = hz / sr, c = sh_sin_cycles(w + 0.25f), s = sh_sin_cycles(w);
     float alpha = s / (2.0f * sh_exp2(q_db * (3.32192809f / 20.0f)));
@@ -327,21 +329,21 @@ static void bq_design(float *b, float hz, float q_db, float sr, unsigned high)
     b[0] = k * 0.5f * a0; b[1] = (high ? -k : k) * a0; b[2] = b[0];
     b[3] = -2.0f * c * a0; b[4] = (1.0f - alpha) * a0;
 }
-static float coef(float seconds) { return 1.0f - sh_exp(-1.0f / (seconds * SR)); }
+SH_CTL static float coef(float seconds) { return 1.0f - sh_exp(-1.0f / (seconds * SR)); }
 
 /* ---- Control task: patch -------------------------------------------------------- */
-const struct sh_param_info *sh101_param_info(unsigned param)
+SH_CTL const struct sh_param_info *sh101_param_info(unsigned param)
 {
     return param < SH_PARAMS ? &param_info[param] : NULL;
 }
-unsigned sh101_param(unsigned param) { return param < SH_PARAMS ? patch[param] : 0; }
-void sh101_param_set(unsigned param, int value)
+SH_CTL unsigned sh101_param(unsigned param) { return param < SH_PARAMS ? patch[param] : 0; }
+SH_CTL void sh101_param_set(unsigned param, int value)
 {
     if (param >= SH_PARAMS) return;
     int max = param_info[param].max;
     patch[param] = (uint8_t)(value < 0 ? 0 : value > max ? max : value);
 }
-void sh101_param_edit(unsigned param, int delta)
+SH_CTL void sh101_param_edit(unsigned param, int delta)
 {
     if (param < SH_PARAMS) sh101_param_set(param, (int)patch[param] + delta);
 }
@@ -528,15 +530,15 @@ static const struct sh_factory factory[] = {
 #undef QUIET
 /* Each sound's volume, matched by tests/sh101_loudness.c (generated). */
 #include "sh101_factory_volume.inc"
-unsigned sh101_factory_count(void) { return sizeof factory / sizeof factory[0]; }
-const char *sh101_factory_name(unsigned i) { return i < sh101_factory_count() ? factory[i].name : ""; }
-const char *sh101_factory_type(unsigned i)
+SH_CTL unsigned sh101_factory_count(void) { return sizeof factory / sizeof factory[0]; }
+SH_CTL const char *sh101_factory_name(unsigned i) { return i < sh101_factory_count() ? factory[i].name : ""; }
+SH_CTL const char *sh101_factory_type(unsigned i)
 {
     unsigned t = 0;
     for (unsigned k = 0; k < sizeof factory_type_start; ++k) if (i >= factory_type_start[k]) t = k;
     return factory_types[t];
 }
-void sh101_factory_load(unsigned i)
+SH_CTL void sh101_factory_load(unsigned i)
 {
     if (i >= sh101_factory_count()) return;
     sh101_init_patch();
@@ -544,22 +546,22 @@ void sh101_factory_load(unsigned i)
         sh101_param_set(factory[i].set[k][0], factory[i].set[k][1]);
     if (i < sizeof factory_volume) sh101_param_set(SH_VOLUME, factory_volume[i]);
 }
-int sh101_state_load_patch(const uint8_t in[SH101_STATE_BYTES])
+SH_CTL int sh101_state_load_patch(const uint8_t in[SH101_STATE_BYTES])
 {
     for (unsigned i = 0; i < SH_PARAMS; ++i) if (in[i] > param_info[i].max) return -1;
     memcpy(patch, in, SH_PARAMS);
     return 0;
 }
 
-void sh101_init_patch(void)
+SH_CTL void sh101_init_patch(void)
 {
     for (unsigned i = 0; i < SH_PARAMS; ++i) patch[i] = param_info[i].def;
 }
-static uint32_t lcg(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
-static float rnd(uint32_t *s) { return (float)lcg(s) * (1.0f / 16777216.0f); }
-static unsigned pick(uint32_t *s, const uint8_t *items, unsigned n) { return items[(unsigned)(rnd(s) * (float)n) % n]; }
-static uint8_t u7(float x) { return (uint8_t)(sh_clamp(x, 0.0f, 1.0f) * 127.0f + 0.5f); }
-void sh101_random_patch(uint32_t seed)
+SH_CTL static uint32_t lcg(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
+SH_CTL static float rnd(uint32_t *s) { return (float)lcg(s) * (1.0f / 16777216.0f); }
+SH_CTL static unsigned pick(uint32_t *s, const uint8_t *items, unsigned n) { return items[(unsigned)(rnd(s) * (float)n) % n]; }
+SH_CTL static uint8_t u7(float x) { return (uint8_t)(sh_clamp(x, 0.0f, 1.0f) * 127.0f + 0.5f); }
+SH_CTL void sh101_random_patch(uint32_t seed)
 {
     /* randomPatch() in SH101.ts: every sound-shaping control moves; volume
      * and the effects (the player's mix) stay. */
@@ -600,16 +602,16 @@ void sh101_random_patch(uint32_t seed)
 }
 
 /* ---- Readouts ------------------------------------------------------------------ */
-static char *put_uint(char *p, unsigned value)
+SH_CTL static char *put_uint(char *p, unsigned value)
 {
     char tmp[10]; unsigned n = 0;
     do { tmp[n++] = (char)('0' + value % 10U); value /= 10U; } while (value && n < 10);
     while (n) *p++ = tmp[--n];
     return p;
 }
-static char *put_str(char *p, const char *s) { while (*s) *p++ = *s++; return p; }
+SH_CTL static char *put_str(char *p, const char *s) { while (*s) *p++ = *s++; return p; }
 /* value with one decimal when under 10 (2.5 / 12), unit appended */
-static char *put_num(char *p, float value)
+SH_CTL static char *put_num(char *p, float value)
 {
     if (value < 9.95f) {
         unsigned tenths = (unsigned)(value * 10.0f + 0.5f);
@@ -618,17 +620,17 @@ static char *put_num(char *p, float value)
     }
     return put_uint(p, (unsigned)(value + 0.5f));
 }
-static char *put_hz(char *p, float hz)
+SH_CTL static char *put_hz(char *p, float hz)
 {
     if (hz >= 1000.0f) { p = put_num(p, hz * 0.001f); return put_str(p, "k"); }
     p = put_num(p, hz); return put_str(p, " hz");
 }
-static char *put_time(char *p, float seconds)
+SH_CTL static char *put_time(char *p, float seconds)
 {
     if (seconds >= 1.0f) { p = put_num(p, seconds); return put_str(p, " s"); }
     p = put_uint(p, (unsigned)(seconds * 1000.0f + 0.5f)); return put_str(p, " ms");
 }
-void sh101_param_text(unsigned param, char out[16])
+SH_CTL void sh101_param_text(unsigned param, char out[16])
 {
     char *p = out;
     if (param >= SH_PARAMS) { *p = 0; return; }
@@ -651,22 +653,22 @@ void sh101_param_text(unsigned param, char out[16])
 }
 
 /* ---- Sequencer settings and pattern ------------------------------------------- */
-unsigned sh101_seq_setting(unsigned s) { return s < SEQ_SETTINGS ? seq_settings[s] : 0; }
-unsigned sh101_seq_length(void) { return seq_settings[SEQ_BARS] * SH_STEPS_PER_BAR; }
-static void clamp_lengths(void)
+SH_CTL unsigned sh101_seq_setting(unsigned s) { return s < SEQ_SETTINGS ? seq_settings[s] : 0; }
+SH_CTL unsigned sh101_seq_length(void) { return seq_settings[SEQ_BARS] * SH_STEPS_PER_BAR; }
+SH_CTL static void clamp_lengths(void)
 {
     unsigned n = sh101_seq_length();
     for (unsigned i = 0; i < n; ++i)
         if (steps[i].len > n - i) steps[i].len = (uint8_t)(n - i);
 }
-void sh101_seq_setting_edit(unsigned s, int delta)
+SH_CTL void sh101_seq_setting_edit(unsigned s, int delta)
 {
     if (s >= SEQ_SETTINGS) return;
     int value = (int)seq_settings[s] + delta;
     seq_settings[s] = (uint8_t)(value < seq_min[s] ? seq_min[s] : value > seq_max[s] ? seq_max[s] : value);
     if (s == SEQ_BARS) clamp_lengths();
 }
-void sh101_seq_setting_text(unsigned s, char out[16])
+SH_CTL void sh101_seq_setting_text(unsigned s, char out[16])
 {
     char *p = out;
     if (s == SEQ_RATE) p = put_str(p, seq_settings[s] ? "/2" : "1");
@@ -674,20 +676,20 @@ void sh101_seq_setting_text(unsigned s, char out[16])
     else if (s < SEQ_SETTINGS) p = put_uint(p, seq_settings[s]);
     *p = 0;
 }
-struct sh_step sh101_step(unsigned i)
+SH_CTL struct sh_step sh101_step(unsigned i)
 {
     struct sh_step none = {SH_DEFAULT_NOTE, 0, {SH_NO_NOTE, SH_NO_NOTE}};
     return i < SH_MAX_STEPS ? steps[i] : none;
 }
 /* The nearest earlier note still holding at this step (notes may overlap:
  * a long note held into the next one is legato, so it glides). */
-unsigned sh101_step_cover(unsigned index)
+SH_CTL unsigned sh101_step_cover(unsigned index)
 {
     for (unsigned i = index < SH_MAX_STEPS ? index : SH_MAX_STEPS; i-- > 0;)
         if (steps[i].len && i + steps[i].len > index) return i;
     return 255U;
 }
-void sh101_step_write(unsigned index, unsigned note, unsigned len)
+SH_CTL void sh101_step_write(unsigned index, unsigned note, unsigned len)
 {
     unsigned n = sh101_seq_length();
     if (index >= n) return;
@@ -700,7 +702,7 @@ void sh101_step_write(unsigned index, unsigned note, unsigned len)
 }
 /* POLY chord steps: keys pressed together land on one step (the app's
  * heldChord: the lowest is `note`, at most three in all). */
-void sh101_step_add_note(unsigned index, unsigned note)
+SH_CTL void sh101_step_add_note(unsigned index, unsigned note)
 {
     if (index >= SH_MAX_STEPS || !steps[index].len || note > 127) return;
     struct sh_step *st = &steps[index];
@@ -716,7 +718,7 @@ void sh101_step_add_note(unsigned index, unsigned note)
     st->chord[1] = n > 2 ? all[2] : SH_NO_NOTE;
     st->note = all[0];
 }
-void sh101_step_transpose(unsigned index, int semitones)
+SH_CTL void sh101_step_transpose(unsigned index, int semitones)
 {
     if (index >= SH_MAX_STEPS) return;
     struct sh_step *st = &steps[index];
@@ -729,11 +731,11 @@ void sh101_step_transpose(unsigned index, int semitones)
     for (unsigned c = 0; c < SH_CHORD_EXTRA; ++c)
         if (st->chord[c] != SH_NO_NOTE) st->chord[c] = (uint8_t)(st->chord[c] + semitones);
 }
-void sh101_step_clear(unsigned index)
+SH_CTL void sh101_step_clear(unsigned index)
 {
     if (index < SH_MAX_STEPS) steps[index].len = 0;
 }
-void sh101_step_length(unsigned index, unsigned len)
+SH_CTL void sh101_step_length(unsigned index, unsigned len)
 {
     unsigned n = sh101_seq_length();
     if (index >= n || !steps[index].len) return;
@@ -742,14 +744,14 @@ void sh101_step_length(unsigned index, unsigned len)
     if (len > n - index) len = n - index;
     steps[index].len = (uint8_t)len;          /* the chord stays */
 }
-void sh101_pattern_clear(void)
+SH_CTL void sh101_pattern_clear(void)
 {
     for (unsigned i = 0; i < SH_MAX_STEPS; ++i) {
         steps[i].note = SH_DEFAULT_NOTE; steps[i].len = 0;
         steps[i].chord[0] = steps[i].chord[1] = SH_NO_NOTE;
     }
 }
-void sh101_pattern_shift(int delta)
+SH_CTL void sh101_pattern_shift(int delta)
 {
     /* The app's shift < / >: rotate the active steps, wrapping. */
     unsigned n = sh101_seq_length();
@@ -761,31 +763,31 @@ void sh101_pattern_shift(int delta)
     }
     clamp_lengths();
 }
-void sh101_pattern_transpose(int semitones)
+SH_CTL void sh101_pattern_transpose(int semitones)
 {
     for (unsigned i = 0; i < SH_MAX_STEPS; ++i) sh101_step_transpose(i, semitones);
 }
 
 /* ---- Transport and keys ------------------------------------------------------- */
-void sh101_play(unsigned on)
+SH_CTL void sh101_play(unsigned on)
 {
     if (on && !play_on) ++play_serial;
     play_on = on != 0;
 }
-unsigned sh101_playing(void) { return play_on; }
-unsigned sh101_play_step(void) { return telemetry_step; }
-unsigned sh101_gate(void) { return telemetry_gate; }
-const int16_t *sh101_scope(void) { return scope_fill >= SH_SCOPE_SAMPLES ? scope_buffer : NULL; }
-void sh101_scope_arm(void) { scope_fill = 0; }
-void sh101_key(unsigned note, unsigned down)
+SH_CTL unsigned sh101_playing(void) { return play_on; }
+SH_CTL unsigned sh101_play_step(void) { return telemetry_step; }
+SH_CTL unsigned sh101_gate(void) { return telemetry_gate; }
+SH_CTL const int16_t *sh101_scope(void) { return scope_fill >= SH_SCOPE_SAMPLES ? scope_buffer : NULL; }
+SH_CTL void sh101_scope_arm(void) { scope_fill = 0; }
+SH_CTL void sh101_key(unsigned note, unsigned down)
 {
     uint32_t w = key_write, next = (w + 1U) % KEY_RING;
     if (next == key_read) return; /* full: drop (never at panel rates) */
     key_ring[w] = (uint8_t)((note & 0x7fU) | (down ? 0x80U : 0U));
     key_write = next;
 }
-void sh101_all_off(void) { ++allnotes_serial; }
-void sh101_midi(const uint8_t *m, unsigned n)
+SH_CTL void sh101_all_off(void) { ++allnotes_serial; }
+SH_CTL void sh101_midi(const uint8_t *m, unsigned n)
 {
     if (n < 3) return;
     unsigned status = m[0] & 0xf0U, down;
@@ -799,7 +801,7 @@ void sh101_midi(const uint8_t *m, unsigned n)
 }
 
 /* ---- Publish ------------------------------------------------------------------- */
-void sh101_commit(void)
+SH_CTL void sh101_commit(void)
 {
     struct sh_audio_params *a = &published[published_index ^ 1U];
     const struct sh_audio_params *old = &published[published_index];
@@ -881,7 +883,7 @@ void sh101_commit(void)
     published_index ^= 1U;
 }
 
-void sh101_init(void)
+SH_CTL void sh101_init(void)
 {
     build_tables();
     sh101_init_patch();
@@ -938,7 +940,7 @@ void sh101_init(void)
 }
 
 /* ---- State storage --------------------------------------------------------------- */
-void sh101_state_save(uint8_t out[SH101_STATE_BYTES])
+SH_CTL void sh101_state_save(uint8_t out[SH101_STATE_BYTES])
 {
     memcpy(out, patch, SH_PARAMS);
     memcpy(out + SH_PARAMS, seq_settings, SEQ_SETTINGS);
@@ -947,7 +949,7 @@ void sh101_state_save(uint8_t out[SH101_STATE_BYTES])
         o[0] = steps[i].note; o[1] = steps[i].len; o[2] = steps[i].chord[0]; o[3] = steps[i].chord[1];
     }
 }
-int sh101_state_load(const uint8_t in[SH101_STATE_BYTES])
+SH_CTL int sh101_state_load(const uint8_t in[SH101_STATE_BYTES])
 {
     for (unsigned i = 0; i < SH_PARAMS; ++i) if (in[i] > param_info[i].max) return -1;
     for (unsigned i = 0; i < SEQ_SETTINGS; ++i)
