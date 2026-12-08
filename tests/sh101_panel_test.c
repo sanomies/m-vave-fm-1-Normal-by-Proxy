@@ -112,13 +112,14 @@ int main(int argc, char **argv)
     CHECK(count_color(0xFFDE, 0, 0, 120, 30) > 100, "title not drawn in cream");
     CHECK(count_color(0xE342, 0, 56, 240, 150) > 500, "no orange faders");
 
-    /* A page change fades in: shortly after, the title is not yet full cream. */
+    /* A page change is instant (no transition): the new title is already
+     * full cream on the next frame, and nothing changes after. */
     tap(ENV);
     unsigned early = count_color(0xFFDE, 0, 0, 160, 30);
     render(0.3);
     unsigned late = count_color(0xFFDE, 0, 0, 160, 30);
-    printf("page fade: %u cream title pixels at 60 ms, %u at 360 ms\n", early, late);
-    CHECK(early < late / 2 && late > 100, "no page fade (%u / %u)", early, late);
+    printf("page change: %u cream title pixels at 60 ms, %u at 360 ms\n", early, late);
+    CHECK(early == late && late > 100, "page change not instant (%u / %u)", early, late);
 
     /* Pages. */
     static const struct { unsigned button; const char *name; } pages[] = {

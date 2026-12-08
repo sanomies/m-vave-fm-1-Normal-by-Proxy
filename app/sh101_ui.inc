@@ -644,7 +644,8 @@ static void ui_draw_header(void)
         if (parts[ui_page]) {
             int to = 7 + part[ui_page] * 19, from = to;
             if (group[ui_prev_page] == group[ui_page]) from = 7 + part[ui_prev_page] * 19;
-            int at = from + (to - from) * (int)ui_ease(frame_time - ui_page_ms, 220U) / 256;
+            (void)from;
+            int at = to;
             paint_fill((unsigned)at, 30, 16, 3, UI_ORANGE);
         }
     }
@@ -682,7 +683,7 @@ static void ui_draw_footer(void)
         if (notice && !ui_notice_seen) ui_notice_ms = frame_time;
         ui_notice_seen = notice != NULL;
     }
-    unsigned rise = notice ? ui_ease(frame_time - ui_notice_ms, 160U) : 256U;
+    unsigned rise = 256U;   /* notices appear in place */
     int lift = 6 - (int)(rise * 6U / 256U);
     unsigned seq = ui_page == PG_SEQ;
     unsigned bar = ui_cursor / 16U, bars = sh101_seq_setting(SEQ_BARS);
@@ -721,7 +722,7 @@ static void ui_draw_footer(void)
 static void ui_draw_confirm(void)
 {
     if (!ui_confirm) return;
-    unsigned in = ui_ease(frame_time - ui_confirm_ms, 180U);
+    unsigned in = 256U;     /* the card appears at once */
     uint32_t sig = signature(0xC0F1U, &in, sizeof in);
     if (cache->hold_cache == sig && !paint_rendering) return;
     cache->hold_cache = sig;
@@ -841,18 +842,13 @@ static void synth_draw(void)
     static unsigned shown;
     if (!paint_rendering && !shown) { shown = 1; ui_page_ms = frame_time; ui_prev_page = ui_page; } /* after the splash */
     if (!paint_rendering) { synth_leds(); ui_scope_update(); }
-    /* A page fades in (from 35 %) over 180 ms: the whole page is repainted
-     * each frame until it is done. */
-    /* Page change: the new page slides in 14 px from the side you are going
-     * (forward from the right, back from the left) and fades up from 35 %,
-     * easing out over 220 ms. The whole page is repainted each frame. */
-    uint32_t since = frame_time - ui_page_ms;
-    unsigned move = ui_ease(since, 220U);
-    unsigned fade = since < 220U ? 90U + move * 166U / 256U : 256U;
-    int slide = since < 220U ? (ui_page > ui_prev_page ? 1 : -1) * (int)((256U - move) * 14U / 256U) : 0;
+    /* Pages change instantly: on the FM1's LCD link a full-screen slide could
+     * not run smoothly, so there are no page transitions. */
+    unsigned fade = 256U;
+    int slide = 0;
     static unsigned last_fade = 256;
-    /* Behind a question card the page dims to 20 % as the card comes in. */
-    ui_dim = ui_confirm ? 256U - ui_ease(frame_time - ui_confirm_ms, 180U) * 205U / 256U : 256U;   /* to 20 % */
+    /* Behind a question card the page is dimmed to 20 %. */
+    ui_dim = ui_confirm ? 51U : 256U;
     fade = fade * ui_dim / 256U;
     static int last_slide;
     if (!paint_rendering && (fade != last_fade || slide != last_slide)) cache->title_cache = ~0U;

@@ -4,6 +4,7 @@
 #include "fm_patch.h"
 #include "fm1_engine_control.h"
 #include "sh101.h"
+#include "fm1_device.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -103,7 +104,13 @@ static int command(unsigned cmd, const uint8_t *data, unsigned n, uint8_t *out, 
         struct sh101_timing t; sh101_timing_read(&t);
         put32(out, t.blocks); put32(out + 4, t.voices); put32(out + 8, t.effects);
         put32(out + 12, t.peak); put32(out + 16, t.over); out[20] = (uint8_t)sh101_diag();
-        *count = 21; return 0;
+#ifdef FM1_HOST_TEST
+        unsigned battery = 0;
+#else
+        unsigned battery = (unsigned)fm1_device_adc(3U);   /* raw battery ADC, for calibration */
+#endif
+        out[21] = (uint8_t)battery; out[22] = (uint8_t)(battery >> 8);
+        *count = 23; return 0;
     }
     if (cmd == 31 && n == 1) { sh101_diag_set(data[0]); out[0] = (uint8_t)sh101_diag(); *count = 1; return 0; }
     /* Additive capability reply; command 21 retains its old exact layout. */

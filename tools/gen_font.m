@@ -29,7 +29,7 @@ int main(int argc, char **argv)
         NSString *dir = [NSString stringWithUTF8String:argv[1]];
         const char *lower = "abcdefghijklmnopqrstuvwxyz";
         char text[256];
-        snprintf(text, sizeof text, " !#%%'()*+,-./0123456789:<=>?%sABCDEFGHIJKLMNOPQRSTUVWXYZ_", lower);
+        snprintf(text, sizeof text, " !#%%'()*+,-./0123456789:<=>?%s_", lower);   /* capitals fall back to lower case */
         /* only what the titles, confirm questions and slot numbers use */
         const char *title = " 0123456789?acdefhilmnopqrstuvxyz";
         Spec specs[] = {
