@@ -1,9 +1,11 @@
-# FM1 Dub Siren
+# normalbyproxy synth for the M-VAVE FM1
 
-Custom firmware that turns the M-VAVE FM1 into a dedicated dub siren with tape echo and tape warble.
-**See [DUB_SIREN.md](DUB_SIREN.md)** for controls and sound. To get the firmware, open
-**Actions → Build firmware → latest run → Artifacts → fm1-dub-siren-firmware**, then flash
-`FM1_OFFICIAL_OPEN.fwsc` with the [workbench](https://open.m-vave.com/fm1-workbench).
+Custom firmware that turns the M-VAVE FM1 into the normalbyproxy synth: an SH-101 voice with the
+MS-20 self-oscillating filter, the app's effects, a step sequencer and the app's look.
+**See [SH101.md](SH101.md)** for the controls, testing on a Mac, and building and flashing.
+To get the firmware, open **Actions → Build firmware → latest run → Artifacts →
+fm1-synth-firmware**, then flash `FM1_OFFICIAL_OPEN.fwsc` with the
+[workbench](https://open.m-vave.com/fm1-workbench).
 
 Based on M-VAVE FM1 Open V14; the upstream README follows.
 

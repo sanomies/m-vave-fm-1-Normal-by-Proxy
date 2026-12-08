@@ -4,6 +4,7 @@ Project-owned public APP sources: [GPLv3 with the FM1 SDK linking exception](LIC
 
 | Component | Source / license |
 | --- | --- |
+| General Sans | [General Sans](https://www.fontshare.com/fonts/general-sans) by the Indian Type Foundry, ITF Free Font License. The normalbyproxy app's font, rasterized to the bitmap glyph table `app/gs_font.inc` by `tools/gen_font.sh`; the font files are not included. |
 | 303 | [Open303](https://github.com/RobinSchmidt/Open303/tree/313bf0d9ade7c1dcb6b3a74f5ea1780a29d70074), MIT; C adaptation with FM1 drive and MIDI handling. |
 | 808 / Pluck | [DaisySP](https://github.com/daisyaudio/DaisySP/tree/2c72eaf9eac5fc0dca1919d65d606da907832618), MIT; selected Plaits drum and String models with FM1 voices and controls. |
 | SVF | [stmlib](https://github.com/pichenettes/stmlib/tree/d18def816c51d1da0c108236928b2bbd25c17481), MIT; fixed-rate filter adaptation. |
@@ -15,7 +16,6 @@ Project-owned public APP sources: [GPLv3 with the FM1 SDK linking exception](LIC
 | Native compiler runtime | `sdk/lib/libcompiler_rt.a`; identified compiler-rt routines, legacy MIT / University of Illinois-NCSA notices below.  |
 | micro-ecc | Identified routines in `sdk/lib/libfm1_engine.a`; BSD-2-Clause notice below. |
 | JieLi SDK material | Identified AC79 SDK material retains its upstream terms; see SDK notices below. |
-| Silkscreen font | [Silkscreen](https://github.com/googlefonts/silkscreen), Copyright 2001 The Silkscreen Project Authors, SIL Open Font License 1.1 ([fonts/Silkscreen-OFL.txt](fonts/Silkscreen-OFL.txt)); converted to the bitmap table `app/silkscreen_font.inc` by `tools/gen_silkscreen_font.py`. |
 | APP / open web engine tuning | Incorporates contributions by [Vikram Rojo (PR #2)](https://github.com/m-vave/fm1_open/pull/2), with FM1 integration changes (2026-10-17). Original file licenses and notices are retained. |
 | Configuration resource | `sdk/tools/pack/cfg_tool.bin`, identical to the file in the identified official JieLi Apache-2.0 SDK distribution; see below. |
 | Boot/update resources and recovery firmware | `sdk/tools/pack/uboot.boot`, `ota.bin`, `boot-config.bin`, and `sdk/firmware/FM-1_015.fwsc`, Apache-2.0; see the resource terms below. |
@@ -2935,3 +2935,4 @@ Source: https://raw.githubusercontent.com/WebAssembly/wasi-libc/3f7eb4c7d6ed/dlm
 ```
 
 </details>
+

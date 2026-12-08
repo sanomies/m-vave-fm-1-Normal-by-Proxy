@@ -1,5 +1,6 @@
-# Builds the FM1 Dub Siren firmware in the cloud, so no Windows PC is needed.
-# Download the result from the run page: Artifacts -> fm1-dub-siren-firmware.
+# Builds the normalbyproxy synth firmware (SH-101 + MS-20) in the cloud, so no
+# Windows PC is needed. Download the result from the run page:
+# Artifacts -> fm1-synth-firmware.
 name: Build firmware
 
 on:
@@ -24,8 +25,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: siren-test-renders
-          path: build/host-test/*.wav
+          name: synth-test-renders
+          path: |
+            build/host-test/*.wav
+            build/host-test/*.png
           if-no-files-found: ignore
 
   firmware:
@@ -128,7 +131,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fm1-dub-siren-firmware
+          name: fm1-synth-firmware
           path: |
             build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc
             build/dx7/firmware-report.json

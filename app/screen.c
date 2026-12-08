@@ -47,9 +47,26 @@ static void paint_mark(unsigned x, unsigned y, unsigned w, unsigned h)
         if (x + w > paint_right[b]) paint_right[b] = (uint8_t)(x + w);
     }
 }
+/* Page-change fade: while below 256, every colour painted is mixed toward
+ * the synth panel's background (0x0861) by this much (256 = as drawn). */
+static unsigned paint_fade = 256;
+static uint16_t paint_faded(uint16_t c)
+{
+    if (paint_fade >= 256U) return c;
+    unsigned f = paint_fade, r = c >> 11, g = (c >> 5) & 63U, b = c & 31U;
+    r = (1U * (256U - f) + r * f) >> 8; g = (3U * (256U - f) + g * f) >> 8; b = (1U * (256U - f) + b * f) >> 8;
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
 /* Many LCD pages share this bounded fill; keep a single native copy. */
+/* Page-change slide: everything painted is shifted by this many pixels. */
+static int paint_dx;
 static __attribute__((noinline)) void paint_fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t color)
 {
+    if (paint_dx) {
+        int sx = (int)x + paint_dx;
+        if (sx < 0) { if ((int)w <= -sx) return; w = (unsigned)((int)w + sx); sx = 0; }
+        x = (unsigned)sx;
+    }
     if (!w || !h || x >= FM1_SCREEN_WIDTH || y >= FM1_SCREEN_HEIGHT) return;
     if (w > FM1_SCREEN_WIDTH - x) w = FM1_SCREEN_WIDTH - x;
     if (h > FM1_SCREEN_HEIGHT - y) h = FM1_SCREEN_HEIGHT - y;
@@ -59,6 +76,7 @@ static __attribute__((noinline)) void paint_fill(unsigned x, unsigned y, unsigne
     if (x < paint_x) x = paint_x;
     unsigned first = y < paint_top ? paint_top : y;
     unsigned end = y + h < paint_top + PAINT_ROWS ? y + h : paint_top + PAINT_ROWS;
+    color = paint_faded(color);
     for (unsigned row = first; row < end; ++row)
         for (unsigned col = x; col < right; ++col)
             paint_pixels[(row - paint_top) * (paint_end - paint_x) + col - paint_x] = color;
@@ -123,7 +141,7 @@ static void text(unsigned x, unsigned y, const char *s, unsigned scale, uint16_t
 }
 /* Eight tracks stay visible on HOME. SEQ maps the sixteen white keys to one
  * quarter of the 64-step pattern. All drawing and edits run on app_control. */
-enum { OVERVIEW, STEPS, FM_EDIT, FM_ENV, FM_LFO, TONE_EDIT, MIX, BLE, PROJECT, NAME, EFFECTS, SOURCE, ACTIONS, STEP_EDIT, RHYTHM, FM_QUICK, PRESET_BROWSER, ARP_EDIT, STARTUP, SIREN };
+enum { OVERVIEW, STEPS, FM_EDIT, FM_ENV, FM_LFO, TONE_EDIT, MIX, BLE, PROJECT, NAME, EFFECTS, SOURCE, ACTIONS, STEP_EDIT, RHYTHM, FM_QUICK, PRESET_BROWSER, ARP_EDIT, STARTUP, SYNTH };
 enum { OCT_DOWN, OCT_UP, FX, SCL, ENV, LFO, EDIT, GLO, HOME, SAVE, ARP, SEQ, PLAY, REC };
 #define BUTTON(b) (1U << (b))
 static const uint16_t colors[8] = {0x3c9f, 0x07bf, 0x4eae, 0x06d4, 0xac9f, 0xed18, 0xff06, 0xfba5};
@@ -1352,8 +1370,8 @@ static __attribute__((noinline, cold, minsize)) void boot_draw(void)
         paint_fill(58 + 16 * i, 166 - height[i] / 2, 12, height[i],
                    i < boot_phase ? colors[i] : PANEL);
 }
-static void siren_draw(void);
-static void siren_intro_draw(void);
+static void synth_draw(void);
+static void synth_intro_draw(void);
 static void draw_page_body(const struct fm1_ble_status *ble)
 {
     unsigned visible = boot_active ? STARTUP : glo_down && glo_used ? MIX : page;
@@ -1370,8 +1388,8 @@ static void draw_page_body(const struct fm1_ble_status *ble)
         if (visible == PROJECT || visible == PRESET_BROWSER)
             text(8, 8, visible == PROJECT ? "SAVE PROJECT" : "PRESETS", 2, ACCENT, BACK);
     }
-    if (visible == STARTUP) { siren_intro_draw(); return; }
-    if (visible == SIREN) { siren_draw(); return; }
+    if (visible == STARTUP) { synth_intro_draw(); return; }
+    if (visible == SYNTH) { synth_draw(); return; }
     const struct groove_view *views = frame_views, *v = &views[track];
     if (!paint_rendering) leds(v, visible);
     if (visible == PRESET_BROWSER) {
@@ -1579,8 +1597,8 @@ static void draw_page_body(const struct fm1_ble_status *ble)
 static void draw_page(const struct fm1_ble_status *ble)
 {
     draw_page_body(ble);
-    /* The stock hold-progress bar (rows 27-28) is not part of the siren page. */
-    if (boot_active || page == SIREN || (paint_rendering && paint_top >= 30)) return;
+    /* The stock hold-progress bar (rows 27-28) is not part of the synth page. */
+    if (boot_active || page == SYNTH || (paint_rendering && paint_top >= 30)) return;
     uint32_t since = 0;
     unsigned active = 1;
     if (glo_down && !glo_used) since = glo_ms;
@@ -1755,9 +1773,10 @@ static void toggle_step(unsigned step)
     step_follow = 0;
     if (page != TONE_EDIT && groove_pad_count(track)) drum_parts[track] = (uint8_t)drum;
 }
-/* Dub siren firmware: the siren is the whole panel. The groovebox engine
- * stays linked because the SDK requires it, but nothing reaches it. */
-#include "siren_ui.inc"
+/* normalbyproxy synth firmware: the SH-101 page is the whole panel. The
+ * groovebox engine stays linked because the SDK requires it, but nothing
+ * reaches it. */
+#include "sh101_ui.inc"
 /* M-VAVE's post-link check (sdk/Build.ps1) requires these SDK entry points
  * to stay linked. Only the stock panel (now unreachable and stripped) called
  * them; a typed table referenced from init keeps exactly these alive. */
@@ -1823,7 +1842,7 @@ void groove_screen_init(void)
     fm1_controls_init();
     for (unsigned key = 0; key < 41; ++key) fm1_led_set(key, 0);
     fm1_screen_init();
-    siren_start();
+    synth_start();
     boot_started = fm1_millis();
     boot_active = 1;
     struct fm1_ble_status ble = {0};
@@ -2678,8 +2697,8 @@ void groove_screen_control(void)
         }
     }
     read_encoders(&controls, now, boundary);
-    page = SIREN;
-    siren_controls(&controls, now);
+    page = SYNTH;
+    synth_controls(&controls, now);
     /* Input changes do not wait for the animation timer. LCD work is bounded
      * separately and continues on later polls, even between animation frames. */
     if (now - frame_ms >= 33U || page != old_page || input_changed || saved_cache.shown_page == ~0U) {
@@ -2768,7 +2787,7 @@ unsigned groove_screen_web_mask(void)
     if (glo_down && glo_used) return 0;
     if (page == OVERVIEW || page == STEPS || page == MIX || page == FM_EDIT ||
         page == FM_ENV || page == FM_LFO || page == TONE_EDIT || page == EFFECTS ||
-        page == STEP_EDIT || page == RHYTHM || page == FM_QUICK || page == ARP_EDIT || page == SIREN) {
+        page == STEP_EDIT || page == RHYTHM || page == FM_QUICK || page == ARP_EDIT || page == SYNTH) {
         for (unsigned i = 0; i < 4; ++i)
             if (web_knobs[i][0][0] && strcmp(web_knobs[i][0], "-") &&
                 web_knobs[i][1][0] && strcmp(web_knobs[i][1], "--")) mask |= 1U << i;
