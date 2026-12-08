@@ -3,6 +3,7 @@
 #include "tuning_hook.h"
 #include "fm_patch.h"
 #include "fm1_engine_control.h"
+#include "sh101.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -96,6 +97,15 @@ static int command(unsigned cmd, const uint8_t *data, unsigned n, uint8_t *out, 
 {
     int r = GROOVE_PROJECT_INVALID;
     *count = 0;
+    /* normalbyproxy synth diagnostics: 30 reads the audio timing (and
+     * restarts it), 31 sets the diagnostic switches (one byte). */
+    if (cmd == 30 && !n) {
+        struct sh101_timing t; sh101_timing_read(&t);
+        put32(out, t.blocks); put32(out + 4, t.voices); put32(out + 8, t.effects);
+        put32(out + 12, t.peak); put32(out + 16, t.over); out[20] = (uint8_t)sh101_diag();
+        *count = 21; return 0;
+    }
+    if (cmd == 31 && n == 1) { sh101_diag_set(data[0]); out[0] = (uint8_t)sh101_diag(); *count = 1; return 0; }
     /* Additive capability reply; command 21 retains its old exact layout. */
     if (cmd == 22 && !n) {
         out[0]=1; out[1]=128; out[2]=4; out[3]=(uint8_t)groove_fm_library_available();

@@ -109,6 +109,13 @@ int sh101_state_load_patch(const uint8_t in[SH101_STATE_BYTES]); /* the sound on
 
 /* ---- Audio ISR: writes FM1_BLOCK_FRAMES interleaved stereo Q23 frames. ----- */
 FM1_AUDIO_CODE void sh101_process(int32_t *output);
+/* Diagnostics over USB (transfer.c commands 30/31): audio time per block in
+ * 24 MHz board ticks, and switches to find what costs time on the device. */
+struct sh101_timing { uint32_t blocks, voices, effects, peak, over; };
+void sh101_timing_read(struct sh101_timing *out);   /* and restart */
+enum { SH_DIAG_FTZ = 1, SH_DIAG_NO_REVERB = 2, SH_DIAG_NO_ECHO = 4 };
+void sh101_diag_set(unsigned flags);
+unsigned sh101_diag(void);
 
 /* Host tests: the voice's raw float output (before effects) of the last block. */
 #ifdef FM1_HOST_TEST

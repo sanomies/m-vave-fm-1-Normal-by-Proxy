@@ -304,6 +304,21 @@ static struct {
 enum { LOOK = 32 };
 static float look_l[LOOK], look_r[LOOK];
 static struct { float pan, env, gain; uint32_t at; } outs;
+/* Diagnostics: per-block timing (TIMER4, the board's free-running 24 MHz
+ * timebase) and switches. Near-zero flush is on by default. */
+#ifdef FM1_HOST_TEST
+#define SH_TICKS() 0U
+#else
+#define SH_TICKS() (*(volatile uint32_t *)0x10804U)
+#endif
+static volatile uint32_t diag_flags = SH_DIAG_FTZ;
+static volatile struct sh101_timing timing;
+SH_INLINE uint32_t tick_span(uint32_t a, uint32_t b) { uint32_t d = b - a; return d > 0x80000000U ? a - b : d; }
+/* Recursive state that decays toward zero must not linger as a subnormal
+ * float: on many FPUs every operation on one is far slower (a reverb or
+ * echo tail fading out would starve the audio). Flushed once per block;
+ * nothing audible is below 1e-15. */
+SH_INLINE void ftz(float *x) { if (sh_abs(*x) < 1e-15f) *x = 0.0f; }
 static struct {
     uint32_t pos[REV_LINES], ap_pos[REV_AP], phase;
     float lp[REV_LINES], acc, l_prev, r_prev, l_now, r_now;
@@ -1381,6 +1396,7 @@ FM1_AUDIO_CODE void sh101_process(int32_t *output)
 {
     const struct sh_audio_params *p = &published[published_index];
     const float N = (float)FM1_BLOCK_FRAMES;
+    const uint32_t t_start = SH_TICKS(), flags = diag_flags;
 
     /* Knob smoothing, as the worklet's patch messages: a new value glides
      * linearly over the gap since the previous edit, clamped to 40..250 ms. */
@@ -1441,6 +1457,7 @@ FM1_AUDIO_CODE void sh101_process(int32_t *output)
     for (uint32_t e = 0; e < EVENTS; ++e) if (events[e].used) events[e].at -= N;
     v.clock += FM1_BLOCK_FRAMES;
     TEST_BLOCK_END();
+    const uint32_t t_voices = SH_TICKS();
     uint32_t sounding = 0;
     for (uint32_t i = 0; i < SH_POLY_VOICES; ++i) {
         struct sh_voice *vc = &vo[i];
@@ -1484,7 +1501,8 @@ FM1_AUDIO_CODE void sh101_process(int32_t *output)
         /* Tape echo at a quarter rate: send + feedback -> tape tanh ->
          * LP 2800 -> HP 130 -> delay line; the return is x0.6. */
         dly.acc += bq_run(x * v.dly_send, aa_c, aa_z);
-        if (++dly.phase >= 4U) {
+        if (++dly.phase >= 4U && (flags & SH_DIAG_NO_ECHO)) { dly.phase = 0; dly.acc = 0.0f; }
+        else if (dly.phase >= 4U) {
             dly.phase = 0;
             v.dly_time += (p->dly_time_q - v.dly_time) * v.dly_c;
             float t = v.dly_time * (2.0f - warble.mul) - 1.0f;   /* tape echo wobbles with the warble */
@@ -1507,7 +1525,8 @@ FM1_AUDIO_CODE void sh101_process(int32_t *output)
 
         /* Plate at half rate. */
         rev.acc += x * v.rev_send;
-        if (++rev.phase >= 2U) {
+        if (++rev.phase >= 2U && (flags & SH_DIAG_NO_REVERB)) { rev.phase = 0; rev.acc = 0.0f; }
+        else if (rev.phase >= 2U) {
             rev.phase = 0;
             float in = rev.acc * 0.5f;
             rev.acc = 0.0f;
@@ -1540,4 +1559,32 @@ FM1_AUDIO_CODE void sh101_process(int32_t *output)
         output[2U * i + 1U] = (int32_t)right;
         if (scope_fill < SH_SCOPE_SAMPLES && !(i & 3U)) scope_buffer[scope_fill++] = (int16_t)((int32_t)left >> 8);
     }
+    if (flags & SH_DIAG_FTZ) {
+        for (uint32_t k = 0; k < 2U; ++k) {
+            ftz(&hpf_z[k]); ftz(&lpf_z[k]); ftz(&aa_z[k]); ftz(&lp_z[k]); ftz(&hp_z[k]);
+        }
+        for (uint32_t k = 0; k < REV_LINES; ++k) ftz(&rev.lp[k]);
+        ftz(&rev.l_prev); ftz(&rev.r_prev); ftz(&rev.l_now); ftz(&rev.r_now);
+        ftz(&dly.out_prev); ftz(&dly.out_now);
+        ftz(&outs.env); ftz(&outs.pan);
+        ftz(&v.dist_wet); ftz(&v.dist_drive); ftz(&v.dly_send); ftz(&v.dly_fb); ftz(&v.rev_send);
+        for (uint32_t k = 0; k < SH_POLY_VOICES; ++k) {
+            struct sh_voice *vc = &vo[k];
+            ftz(&vc->f1); ftz(&vc->f2); ftz(&vc->hps); ftz(&vc->fb_out); ftz(&vc->env); ftz(&vc->amp);
+        }
+    }
+    const uint32_t t_end = SH_TICKS();
+    uint32_t tv = tick_span(t_start, t_voices), tf = tick_span(t_voices, t_end);
+    timing.blocks++; timing.voices += tv; timing.effects += tf;
+    if (tv + tf > timing.peak) timing.peak = tv + tf;
+    if (tv + tf > 52000U) timing.over++;        /* over 75% of the 2.9 ms block */
 }
+
+void sh101_timing_read(struct sh101_timing *out)
+{
+    out->blocks = timing.blocks; out->voices = timing.voices; out->effects = timing.effects;
+    out->peak = timing.peak; out->over = timing.over;
+    timing.blocks = timing.voices = timing.effects = timing.peak = timing.over = 0;
+}
+void sh101_diag_set(unsigned flags) { diag_flags = flags; }
+unsigned sh101_diag(void) { return diag_flags; }
