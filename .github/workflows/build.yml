@@ -34,7 +34,7 @@ jobs:
   firmware:
     name: Firmware (JieLi PI32 toolchain)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       JL_INSTALLER_URL: https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe
       JL_INSTALLER_SHA256: 399bd518a28e47a7a0394506cebd5bf658748a58cd6b7c02512e24b4b88c5a5e
@@ -132,6 +132,42 @@ jobs:
             Write-Host "::error title=Firmware build failed::$msg"
             exit 1
           }
+
+      - name: Cache WASI SDK
+        uses: actions/cache@v4
+        with:
+          path: build/tools
+          key: wasi-sdk-27-windows
+
+      # The FM1 workbench page flashes only the firmware built into it, so
+      # this makes a copy of the page with this firmware inside (and the stock
+      # V15 recovery image). The SDK compiles the panel preview with WASI SDK.
+      - name: Build updater page
+        timeout-minutes: 25
+        shell: powershell
+        run: |
+          $src = "https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip"
+          try {
+            .\sdk\Build.ps1 -Package -SourceUrl $src -Toolchain $env:FM1_PI32_TOOLCHAIN *>&1 | Tee-Object -FilePath web-log.txt
+          } catch {
+            ($_ | Out-String) | Tee-Object -FilePath web-log.txt -Append
+          }
+          $page = 'build\official-web\FM1-Official-Open-Source.html'
+          if (Test-Path $page) {
+            Copy-Item $page 'build\official-web\FM1-normalbyproxy-updater.html'
+            "### Updater page built" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          } else {
+            $errs = Get-Content web-log.txt | Where-Object { $_ -match 'error|failed|throw|Exception' } | Select-Object -First 40
+            $msg = (($errs + '----- tail -----' + (Get-Content web-log.txt -Tail 40)) -join '%0A') -replace '::', ': :'
+            Write-Host "::error title=Updater page failed::$msg"
+            exit 1
+          }
+
+      - name: Upload updater page
+        uses: actions/upload-artifact@v4
+        with:
+          name: fm1-synth-updater-page
+          path: build/official-web/FM1-normalbyproxy-updater.html
 
       - name: Upload firmware
         if: always()
