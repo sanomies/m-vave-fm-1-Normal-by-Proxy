@@ -142,6 +142,21 @@ foreach ($file in @('THIRD_PARTY.md','LICENSE.md')) {
 $replacements['/*FM1_NOTICES*/'] = [Net.WebUtility]::HtmlEncode(($notices -join "`n"))
 foreach ($key in $replacements.Keys) { $web = $web.Replace($key,$replacements[$key]) }
 if ($web -match '/\*FM1_[A-Z_]+\*/') { throw 'Unexpanded HTML placeholder.' }
+# normalbyproxy synth: a clearly visible install progress bar with a
+# percentage, on top of the SDK page (sdk/Update.html.in stays untouched).
+$web += @'
+<style>
+#progress{height:22px;border-radius:6px;accent-color:#e56916}
+#progress-label{margin:6px 0 10px;font:600 15px/1.4 system-ui;color:#fff8f3;min-height:21px}
+</style>
+<script>
+(()=>{const p=document.getElementById('progress');if(!p)return;
+const l=document.createElement('div');l.id='progress-label';l.setAttribute('aria-live','polite');p.after(l);
+let last='';const show=()=>{const v=p.value/(p.max||100);
+const t=v>0&&v<1?'Installing… '+Math.round(v*100)+' % — keep the FM-1 connected and switched on':v>=1?'100 % — done':'';
+if(t!==last){last=t;l.textContent=t;}};setInterval(show,200);})();
+</script>
+'@
 [IO.Directory]::CreateDirectory((Split-Path $output)) | Out-Null
 [IO.File]::WriteAllText($output,$web,$utf8)
 if ($PackageJson) {
