@@ -8,7 +8,7 @@
 // Layers, as in the design:
 //   background  the photo, object-cover in 240x240, under a 50 % black layer
 //               and a gradient to #0d0d0d over the bottom 30.5 %. Stored at
-//               120x120, 256-colour palette; the firmware scales it up
+//               60x60, 256-colour palette; the firmware scales it up
 //               smoothly (and zooms).
 //   logo        logo.svg at x 18, y 60.26 (inset 25.11 % / 7.5 %), cream,
 //               with the design's hard black drop shadow (0.96, 1.68).
@@ -19,7 +19,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
 
-enum { W = 240, BG = 120 };
+enum { W = 240, BG = 60 };
 
 static NSBitmapImageRep *canvas(int w, int h)
 {

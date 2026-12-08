@@ -1374,7 +1374,9 @@ static void synth_draw(void);
 static void synth_intro_draw(void);
 static void draw_page_body(const struct fm1_ble_status *ble)
 {
-    unsigned visible = boot_active ? STARTUP : glo_down && glo_used ? MIX : page;
+    /* The synth owns the whole screen: the stock pages below are never shown
+     * and are left unreachable, so the linker drops them (Flash limit). */
+    unsigned visible = boot_active ? STARTUP : SYNTH;
     if (visible != cache->shown_page) {
         cache->shown_page = visible;
         paint_fill(0, 0, 240, 240, BACK);
@@ -1389,7 +1391,8 @@ static void draw_page_body(const struct fm1_ble_status *ble)
             text(8, 8, visible == PROJECT ? "SAVE PROJECT" : "PRESETS", 2, ACCENT, BACK);
     }
     if (visible == STARTUP) { synth_intro_draw(); return; }
-    if (visible == SYNTH) { synth_draw(); return; }
+    synth_draw();
+    return;
     const struct groove_view *views = frame_views, *v = &views[track];
     if (!paint_rendering) leds(v, visible);
     if (visible == PRESET_BROWSER) {
@@ -2681,21 +2684,6 @@ void groove_screen_control(void)
     } else if (page == OVERVIEW || page == STEPS || glo_down ||
                ((page == TONE_EDIT || page == FM_ENV) && groove_pad_count(track) != 0))
         boundary |= key_down != 0;
-    if (boundary) {
-        if ((glo_down && !(controls.buttons & BUTTON(GLO))) ||
-            (rec_down && !(controls.buttons & BUTTON(REC)))) {
-            /* The encoder count includes motion before this release. Route
-             * that motion through the held layer before closing it. */
-            struct fm1_controls prior = controls;
-            prior.keys = previous_keys;
-            prior.buttons = previous_buttons;
-            for (unsigned i = 0; i < 7; ++i) {
-                controls.encoders[i] = 0;
-            }
-            if (encoder_active(prior.encoders) && !apply_controls(&prior, now, &ble))
-                return;
-        }
-    }
     read_encoders(&controls, now, boundary);
     page = SYNTH;
     synth_controls(&controls, now);
