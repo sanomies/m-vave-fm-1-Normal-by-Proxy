@@ -125,7 +125,13 @@ jobs:
           $ok = Test-Path build\dx7\generated\FM1_OFFICIAL_OPEN.fwsc
           $tail = Get-Content build-log.txt -Tail 25
           "### Firmware build $(if ($ok) {'succeeded'} else {'FAILED'})`n``````n$($tail -join "`n")`n``````" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          if (-not $ok) { exit 1 }
+          if (-not $ok) {
+            # Also as annotations, which the public API shows without a login
+            $errs = Get-Content build-log.txt | Where-Object { $_ -match 'error|exceed|limit|undefined|overflow|heap|bytes' } | Select-Object -First 40
+            $msg = (($errs + '----- tail -----' + (Get-Content build-log.txt -Tail 40)) -join '%0A') -replace '::', ': :'
+            Write-Host "::error title=Firmware build failed::$msg"
+            exit 1
+          }
 
       - name: Upload firmware
         if: always()
